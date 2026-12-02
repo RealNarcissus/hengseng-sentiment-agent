@@ -1,0 +1,162 @@
+"""CLI argument validation and a ``compute-sr`` round trip against DuckDB."""
+
+from __future__ import annotations
+
+import math
+from datetime import date, datetime, time, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import duckdb
+import pytest
+
+from hengseng_agent import cli
+from hengseng_agent.config import get_settings
+from hengseng_agent.ingestion.market import bar_span_local
+from hengseng_agent.storage.db import init_db
+from hengseng_agent.storage.writers import upsert_rows
+from hengseng_agent.universe import ExchangeCode
+
+UTC = timezone.utc
+HKT = ZoneInfo("Asia/Hong_Kong")
+HKEX_BUCKETS: tuple[tuple[int, int], ...] = (
+    (9, 30),
+    (10, 30),
+    (11, 30),
+    (12, 30),
+    (13, 30),
+    (14, 30),
+    (15, 30),
+)
+
+
+def _trading_days(start: date, count: int) -> list[date]:
+    days: list[date] = []
+    current = start
+    while len(days) < count:
+        if current.weekday() < 5:
+            days.append(current)
+        current += timedelta(days=1)
+    return days
+
+
+def _insert_series(
+    conn: duckdb.DuckDBPyConnection, symbol: str = "0700.HK", days: int = 30
+) -> datetime:
+    """Insert deterministic hourly/daily bars; return the last hourly bar end."""
+    hourly: list[dict[str, object]] = []
+    daily: list[dict[str, object]] = []
+    index = 0
+    last_end: datetime | None = None
+    for day_index, trading_date in enumerate(_trading_days(date(2026, 9, 1), days)):
+        for hour, minute in HKEX_BUCKETS:
+            span = bar_span_local(
+                ExchangeCode.HKEX,
+                60,
+                datetime.combine(trading_date, time(hour, minute), tzinfo=HKT),
+            )
+            start_utc, end_utc = span.to_utc()
+            close = 350.0 + 4.0 * math.sin(index / 5.0)
+            hourly.append(
+                {
+                    "bar_start_utc": start_utc,
+                    "bar_end_utc": end_utc,
+                    "open": close,
+                    "high": close + 0.5,
+                    "low": close - 0.5,
+                    "close": close,
+                    "volume": 1_000,
+                }
+            )
+            last_end = end_utc
+            index += 1
+        span = bar_span_local(
+            ExchangeCode.HKEX, 1440, datetime.combine(trading_date, time(0, 0))
+        )
+        start_utc, end_utc = span.to_utc()
+        close = 350.0 + 3.0 * math.sin(day_index / 3.0)
+        daily.append(
+            {
+                "bar_start_utc": start_utc,
+                "bar_end_utc": end_utc,
+                "open": close,
+                "high": close + 1.0,
+                "low": close - 1.0,
+                "close": close,
+                "volume": 100_000,
+            }
+        )
+    assert last_end is not None
+
+    ingested_at = datetime.now(UTC)
+    for interval_minutes, bars in ((60, hourly), (1440, daily)):
+        rows = [
+            {
+                "symbol": symbol,
+                "exchange": "HKEX",
+                "interval_minutes": interval_minutes,
+                "source": "test",
+                "ingested_at": ingested_at,
+                **bar,
+            }
+            for bar in bars
+        ]
+        upsert_rows(conn, "ohlcv_bars", rows)
+    return last_end
+
+
+@pytest.mark.parametrize("command", ["compute-sr", "market-sync"])
+def test_interval_minutes_rejects_unsupported_values(command: str) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main([command, "--interval-minutes", "30"])
+    assert excinfo.value.code == 2
+
+
+def test_missing_command_is_rejected() -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main([])
+    assert excinfo.value.code == 2
+
+
+def test_compute_sr_round_trips_against_a_temp_duckdb(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db_path = tmp_path / "cli.duckdb"
+    conn = init_db(db_path)
+    try:
+        as_of = _insert_series(conn)
+    finally:
+        conn.close()
+
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    get_settings.cache_clear()
+    try:
+        code = cli.main(
+            [
+                "compute-sr",
+                "--symbol",
+                "0700.HK",
+                "--as-of",
+                as_of.isoformat(),
+                "--interval-minutes",
+                "60",
+                "--max-levels",
+                "3",
+            ]
+        )
+    finally:
+        get_settings.cache_clear()
+
+    output = capsys.readouterr().out
+    assert code == 0
+    assert "[sr] 0700.HK" in output
+    assert "support=" in output and "resistance=" in output
+
+    conn = duckdb.connect(str(db_path), read_only=True)
+    try:
+        stored = conn.execute(
+            "SELECT count(*) FROM support_resistance_levels"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert stored > 0

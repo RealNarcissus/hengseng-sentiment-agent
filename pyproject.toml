@@ -17,7 +17,7 @@ dependencies = [
     "pydantic>=2.0",
     "pydantic-settings>=2.0",
     "python-dotenv>=1.0",
-    "yfinance>=0.2.40",
+    "yfinance>=1.8",
     "apify-client>=1.7",
     "exa-py>=1.0",
     "openai>=1.50",
@@ -31,6 +31,9 @@ dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.24",
 ]
+
+[project.scripts]
+hengseng = "hengseng_agent.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
