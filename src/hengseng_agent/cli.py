@@ -3,8 +3,11 @@
 Usage::
 
     python -m hengseng_agent.cli ingest-market [--symbol 0700.HK ...]
+    python -m hengseng_agent.cli ingest-news [--lookback-days 10]
+    python -m hengseng_agent.cli ingest-social [--source all]
     python -m hengseng_agent.cli compute-sr [--symbol 0700.HK ...]
     python -m hengseng_agent.cli market-sync
+    python -m hengseng_agent.cli ingest-all
 
 Every command opens ``Settings.db_path`` through :func:`init_db`, so the schema
 is created on a fresh checkout before the first write.
@@ -22,6 +25,12 @@ from .analytics.support_resistance import (
     persist_support_resistance,
 )
 from .config import get_settings
+from .ingestion.apify_social import (
+    DEFAULT_LOOKBACK_DAYS,
+    SocialIngestReport,
+    ingest_social,
+)
+from .ingestion.exa_news import NewsIngestReport, ingest_news
 from .ingestion.market import (
     DAY_INTERVAL_MINUTES,
     HOUR_INTERVAL_MINUTES,
@@ -30,6 +39,8 @@ from .ingestion.market import (
 )
 from .storage.db import init_db
 from .time_utils import ensure_utc, utc_now
+
+SOCIAL_SOURCES: tuple[str, ...] = ("lihkg", "naver", "telegram")
 
 
 def _as_of(value: str | None) -> datetime:
@@ -49,6 +60,16 @@ def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
         dest="as_of",
         metavar="ISO8601",
         help="Causal cutoff with an explicit UTC offset, e.g. 2026-12-02T08:10:00Z.",
+    )
+
+
+def _add_lookback_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--lookback-days",
+        type=int,
+        default=DEFAULT_LOOKBACK_DAYS,
+        metavar="N",
+        help=f"Social/news window in whole days (default: {DEFAULT_LOOKBACK_DAYS}).",
     )
 
 
@@ -94,6 +115,43 @@ def _print_summary(summary: SupportResistanceSummary) -> None:
             )
 
 
+def _print_social(reports: dict[str, SocialIngestReport]) -> None:
+    for source, report in reports.items():
+        print(
+            f"[social] {source}: items={report.items_seen} rows={report.rows_written} "
+            f"out_of_window={report.skipped_out_of_window} "
+            f"unmatched={report.skipped_no_ticker} invalid={report.skipped_invalid}"
+        )
+        if report.by_symbol:
+            rendered = " ".join(
+                f"{symbol}={count}" for symbol, count in sorted(report.by_symbol.items())
+            )
+            print(f"[social] {source} rows by ticker: {rendered}")
+        if report.channel_subscribers:
+            rendered = " ".join(
+                f"{channel}={count}"
+                for channel, count in sorted(report.channel_subscribers.items())
+            )
+            print(f"[social] {source} followers: {rendered}")
+        for run_id in report.run_ids:
+            print(f"[social] {source} apify run: {run_id}")
+
+
+def _print_news(report: NewsIngestReport) -> None:
+    print(
+        f"[news] exa: items={report.items_seen} rows={report.rows_written} "
+        f"missing_published_time={report.skipped_missing_timestamp} "
+        f"date_only={report.skipped_date_only} "
+        f"out_of_window={report.skipped_out_of_window} "
+        f"invalid={report.skipped_invalid}"
+    )
+    if report.by_symbol:
+        rendered = " ".join(
+            f"{symbol}={count}" for symbol, count in sorted(report.by_symbol.items())
+        )
+        print(f"[news] rows by ticker: {rendered}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hengseng",
@@ -103,6 +161,23 @@ def build_parser() -> argparse.ArgumentParser:
 
     ingest = subparsers.add_parser("ingest-market", help="Ingest yfinance 1h and 1d OHLCV bars.")
     _add_common_arguments(ingest)
+
+    social = subparsers.add_parser(
+        "ingest-social",
+        help="Ingest LIHKG, Naver and/or Telegram posts through Apify.",
+    )
+    _add_common_arguments(social)
+    _add_lookback_argument(social)
+    social.add_argument(
+        "--source",
+        choices=(*SOCIAL_SOURCES, "all"),
+        default="all",
+        help="Social platform to ingest (default: all).",
+    )
+
+    news = subparsers.add_parser("ingest-news", help="Ingest news articles through Exa.")
+    _add_common_arguments(news)
+    _add_lookback_argument(news)
 
     compute = subparsers.add_parser(
         "compute-sr", help="Compute and persist causal support/resistance levels."
@@ -133,7 +208,70 @@ def build_parser() -> argparse.ArgumentParser:
         default=HOUR_INTERVAL_MINUTES,
     )
     sync.add_argument("--max-levels", type=int, default=5)
+
+    everything = subparsers.add_parser(
+        "ingest-all",
+        help="Run market, social, news and support/resistance ingestion in order.",
+    )
+    _add_common_arguments(everything)
+    _add_lookback_argument(everything)
+    everything.add_argument(
+        "--source",
+        choices=(*SOCIAL_SOURCES, "all"),
+        default="all",
+        help="Social platform to ingest (default: all).",
+    )
+    everything.add_argument(
+        "--interval-minutes",
+        type=int,
+        choices=(HOUR_INTERVAL_MINUTES, DAY_INTERVAL_MINUTES),
+        default=HOUR_INTERVAL_MINUTES,
+    )
+    everything.add_argument("--max-levels", type=int, default=5)
     return parser
+
+
+def _run_social(args: argparse.Namespace, conn, as_of: datetime, symbols):
+    sources = SOCIAL_SOURCES if args.source == "all" else (args.source,)
+    reports = ingest_social(
+        conn,
+        sources=sources,
+        as_of_utc=as_of,
+        lookback_days=args.lookback_days,
+        symbols=symbols,
+    )
+    _print_social(reports)
+
+
+def _run_news(args: argparse.Namespace, conn, as_of: datetime, symbols):
+    report = ingest_news(
+        conn,
+        as_of_utc=as_of,
+        lookback_days=args.lookback_days,
+        symbols=symbols,
+    )
+    _print_news(report)
+
+
+def _run_sr(args: argparse.Namespace, conn, as_of: datetime, symbols) -> None:
+    targets = symbols or tuple(
+        row[0]
+        for row in conn.execute(
+            "SELECT DISTINCT symbol FROM ohlcv_bars ORDER BY symbol"
+        ).fetchall()
+    )
+    if not targets:
+        raise RuntimeError("No ingested bars found; run ingest-market first.")
+    for symbol in targets:
+        summary = compute_support_resistance(
+            conn,
+            symbol,
+            as_of,
+            reference_interval_minutes=args.interval_minutes,
+            max_levels=args.max_levels,
+        )
+        persist_support_resistance(conn, summary)
+        _print_summary(summary)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -143,27 +281,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     settings = get_settings()
     conn = init_db(settings.db_path)
     try:
-        if args.command in ("ingest-market", "market-sync"):
+        if args.command in ("ingest-market", "market-sync", "ingest-all"):
             _print_ingest(ingest_market(conn, symbols=symbols, as_of_utc=as_of))
-        if args.command in ("compute-sr", "market-sync"):
-            targets = symbols or tuple(
-                row[0]
-                for row in conn.execute(
-                    "SELECT DISTINCT symbol FROM ohlcv_bars ORDER BY symbol"
-                ).fetchall()
-            )
-            if not targets:
-                raise RuntimeError("No ingested bars found; run ingest-market first.")
-            for symbol in targets:
-                summary = compute_support_resistance(
-                    conn,
-                    symbol,
-                    as_of,
-                    reference_interval_minutes=args.interval_minutes,
-                    max_levels=args.max_levels,
-                )
-                persist_support_resistance(conn, summary)
-                _print_summary(summary)
+        if args.command in ("ingest-social", "ingest-all"):
+            _run_social(args, conn, as_of, symbols)
+        if args.command in ("ingest-news", "ingest-all"):
+            _run_news(args, conn, as_of, symbols)
+        if args.command in ("compute-sr", "market-sync", "ingest-all"):
+            _run_sr(args, conn, as_of, symbols)
     finally:
         conn.close()
     return 0

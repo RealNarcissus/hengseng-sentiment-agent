@@ -160,3 +160,74 @@ def test_compute_sr_round_trips_against_a_temp_duckdb(
     finally:
         conn.close()
     assert stored > 0
+
+
+def test_social_and_news_parsers_have_safe_defaults() -> None:
+    parser = cli.build_parser()
+
+    social = parser.parse_args(["ingest-social"])
+    assert social.source == "all"
+    assert social.lookback_days == 10
+    assert social.symbols is None
+
+    news = parser.parse_args(["ingest-news", "--lookback-days", "3", "--symbol", "0700.HK"])
+    assert news.lookback_days == 3
+    assert news.symbols == ["0700.HK"]
+
+    with pytest.raises(SystemExit):
+        parser.parse_args(["ingest-social", "--source", "weibo"])
+
+    everything = parser.parse_args(["ingest-all"])
+    assert everything.source == "all"
+    assert everything.lookback_days == 10
+    assert everything.interval_minutes == 60
+
+
+def test_ingest_all_runs_every_stage_in_order(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    db_path = tmp_path / "ingest-all.duckdb"
+    init_db(db_path).close()
+
+    calls: list[str] = []
+
+    def fake_market(conn, *, symbols, as_of_utc, intervals=("1h", "1d")):
+        calls.append("market")
+        return {}
+
+    def fake_social(conn, *, sources, as_of_utc, lookback_days, symbols):
+        calls.append(f"social:{','.join(sources)}:{lookback_days}")
+        return {}
+
+    def fake_news(conn, *, as_of_utc, lookback_days, symbols):
+        calls.append(f"news:{lookback_days}")
+        return cli.NewsIngestReport(
+            items_seen=2,
+            rows_written=1,
+            skipped_missing_timestamp=0,
+            skipped_date_only=1,
+            skipped_out_of_window=0,
+            skipped_invalid=0,
+            by_symbol={"0700.HK": 1},
+        )
+
+    def fake_sr(args, conn, as_of, symbols):
+        calls.append("sr")
+
+    monkeypatch.setattr(cli, "ingest_market", fake_market)
+    monkeypatch.setattr(cli, "ingest_social", fake_social)
+    monkeypatch.setattr(cli, "ingest_news", fake_news)
+    monkeypatch.setattr(cli, "_run_sr", fake_sr)
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    get_settings.cache_clear()
+    try:
+        code = cli.main(["ingest-all", "--lookback-days", "5"])
+    finally:
+        get_settings.cache_clear()
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert calls == ["market", "social:lihkg,naver,telegram:5", "news:5", "sr"]
+    assert "date_only=1" in out
