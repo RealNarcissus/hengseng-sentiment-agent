@@ -1,0 +1,712 @@
+[{
+  "rowType": "profile",
+  "username": "durov",
+  "title": "Pavel Durov",
+  "description": "Founder/CEO/Owner of Telegram.\n\nFounder of TON/Gram.\n\nHalf-part troll.",
+  "entityType": "channel",
+  "subscribers": 9828751,
+  "subscriberCount": "9.83M",
+  "photoCount": "107",
+  "videoCount": "47",
+  "linkCount": "207",
+  "avatarUrl": "https://cdn4.telesco.pe/file/jbQT3fS29UmJPv484eQ8i9mGzt0W34uPtN_pkts9hk8aidfnUbnYrH-l4TepgL7Vu-t_0TSyUaE8XZabtMODRDq5GAH5wGAn6HUIe0S_AD29VobJSMFkZZhkmjEvSsERT0zCUpXMl66RfOC5dokUAS_pw2Ey13I7XI-m81B4incnGne9CgVzDkRNhXe0SqEgtRaO3tXxEaOMm9vENid28JWDSLq_8-Z2BGtAcEfypj9bFW-YcYijScgurvpqVl0834lh8PmM0TF2RoE7C5WCG7Ld9HgX4Rg9bQKDv9wHPtAgC8-AXquZodi7uL2L11XCIy9ms-dGEFCBNBrlkhZ_EA.jpg",
+  "verified": true,
+  "hasPublicMessages": true,
+  "url": "https://t.me/durov",
+  "scrapedAt": "2026-12-01T17:55:47.395Z"
+},
+{
+  "rowType": "message",
+  "messageId": 579,
+  "channelUsername": "durov",
+  "channelTitle": "Pavel Durov",
+  "url": "https://t.me/durov/579",
+  "date": "2026-11-30T21:53:05+00:00",
+  "text": "Everyone I know in Spain is celebrating. Sánchez lost.\n\nHe tried to weaponize investigations.\nNow he may get one of his own.\n\nMacron and his clique are next in 2027.\n\nThis is the kind of European integration I support 🫶",
+  "textHtml": "Everyone I know in Spain is celebrating. Sánchez lost.<br><br>He tried to <a href=\"https://t.me/durov/578\" target=\"_blank\" rel=\"noopener\" onclick=\"return confirm('Open this link?\\n\\n'+this.href);\">weaponize</a> investigations.<br>Now he may get one of his own.<br><br>Macron and his clique are next in 2027.<br><br>This is the kind of European integration I support <tg-emoji emoji-id=\"5357107687484038897\"><i class=\"emoji\" style=\"background-image:url('//telegram.org/img/emoji/40/F09FABB6.png')\"><b>🫶</b></i></tg-emoji>",
+  "views": 725000,
+  "viewsRaw": "725K",
+  "author": "Pavel Durov",
+  "isEdited": false,
+  "isForwarded": false,
+  "forwardedFrom": null,
+  "forwardedFromName": null,
+  "replyToMessageId": null,
+  "replyToUrl": null,
+  "mediaType": "text",
+  "mediaCount": 0,
+  "photoUrl": null,
+  "photoUrls": [],
+  "videoUrl": null,
+  "videoUrls": [],
+  "videoThumbnailUrl": null,
+  "videoDuration": null,
+  "audioUrl": null,
+  "documentName": null,
+  "documentSize": null,
+  "poll": null,
+  "linkPreview": {
+    "url": "https://t.me/durov/578",
+    "siteName": "Telegram",
+    "title": "Pavel Durov",
+    "description": "🇪🇸 In February, we warned users in Spain about Sánchez’s attacks on digital freedom.Now his regulator is “investigating” Telegram — claiming our warning may have violated GDPR.If the goal was silence, expect disappointment.GDPR protects privacy. Not…",
+    "imageUrl": null
+  },
+  "links": [
+    "https://t.me/durov/578"
+  ],
+  "hashtags": [],
+  "mentions": [],
+  "emails": [],
+  "reactions": [
+    {
+      "emoji": "⭐",
+      "emojiId": null,
+      "count": "3.49K",
+      "isPaid": true
+    },
+    {
+      "emoji": "",
+      "emojiId": "5399847211989246390",
+      "count": "20.9K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5373223594484587136",
+      "count": "5.66K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5334575279731909928",
+      "count": "4.58K",
+      "isPaid": false
+    }
+  ],
+  "totalReactions": 34630,
+  "commentCount": null,
+  "parentMessageId": null,
+  "scrapedAt": "2026-12-01T17:55:47.627Z"
+},
+{
+  "rowType": "message",
+  "messageId": 578,
+  "channelUsername": "durov",
+  "channelTitle": "Pavel Durov",
+  "url": "https://t.me/durov/578",
+  "date": "2026-11-29T11:36:19+00:00",
+  "text": "🇪🇸 In February, we warned users in Spain about Sánchez’s attacks on digital freedom.\n\nNow his regulator is “investigating” Telegram — claiming our warning may have violated GDPR.\n\nIf the goal was silence, expect disappointment.\n\nGDPR protects privacy. Not politicians from criticism.",
+  "textHtml": "<tg-emoji emoji-id=\"5201957744877248121\"><i class=\"emoji\" style=\"background-image:url('//telegram.org/img/emoji/40/F09F87AAF09F87B8.png')\"><b>🇪🇸</b></i></tg-emoji> In February, we <a href=\"https://t.me/durov/469\" target=\"_blank\" rel=\"noopener\" onclick=\"return confirm('Open this link?\\n\\n'+this.href);\">warned</a> users in Spain about Sánchez’s attacks on digital freedom.<br><br>Now his regulator is “investigating” Telegram — claiming our warning may have violated GDPR.<br><br>If the goal was silence, expect disappointment.<br><br>GDPR protects privacy. Not politicians from criticism.",
+  "views": 1100000,
+  "viewsRaw": "1.1M",
+  "author": "Pavel Durov",
+  "isEdited": false,
+  "isForwarded": false,
+  "forwardedFrom": null,
+  "forwardedFromName": null,
+  "replyToMessageId": null,
+  "replyToUrl": null,
+  "mediaType": "text",
+  "mediaCount": 0,
+  "photoUrl": null,
+  "photoUrls": [],
+  "videoUrl": null,
+  "videoUrls": [],
+  "videoThumbnailUrl": null,
+  "videoDuration": null,
+  "audioUrl": null,
+  "documentName": null,
+  "documentSize": null,
+  "poll": null,
+  "linkPreview": {
+    "url": "https://t.me/durov/469",
+    "siteName": "Telegram",
+    "title": "Pavel Durov",
+    "description": "🇪🇸 My message to Telegram users in Spain ❗️Pedro Sánchez’s government is pushing dangerous new regulations that threaten your internet freedoms. Announced just yesterday, these measures could turn Spain into a surveillance state under the guise of “protection.”…",
+    "imageUrl": null
+  },
+  "links": [
+    "https://t.me/durov/469"
+  ],
+  "hashtags": [],
+  "mentions": [],
+  "emails": [],
+  "reactions": [
+    {
+      "emoji": "⭐",
+      "emojiId": null,
+      "count": "2.99K",
+      "isPaid": true
+    },
+    {
+      "emoji": "",
+      "emojiId": "5399847211989246390",
+      "count": "18.1K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5334575279731909928",
+      "count": "5.21K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5373223594484587136",
+      "count": "4.78K",
+      "isPaid": false
+    }
+  ],
+  "totalReactions": 31080,
+  "commentCount": null,
+  "parentMessageId": null,
+  "scrapedAt": "2026-12-01T17:55:47.627Z"
+},
+{
+  "rowType": "message",
+  "messageId": 577,
+  "channelUsername": "durov",
+  "channelTitle": "Pavel Durov",
+  "url": "https://t.me/durov/577",
+  "date": "2026-11-28T17:02:19+00:00",
+  "text": "This game is more realistic than GTA VI 🤝\n\nhttps://t.me/totalglitch_en/121",
+  "textHtml": "<a href=\"https://t.me/TotalGlitchBot?startapp\" target=\"_blank\" rel=\"noopener\" onclick=\"return confirm('Open this link?\\n\\n'+this.href);\">This game</a> is more realistic than GTA VI <tg-emoji emoji-id=\"5357080225463149588\"><i class=\"emoji\" style=\"background-image:url('//telegram.org/img/emoji/40/F09FA49D.png')\"><b>🤝</b></i></tg-emoji><br><br><a href=\"https://t.me/totalglitch_en/121\" target=\"_blank\" rel=\"noopener\">https://t.me/totalglitch_en/121</a>",
+  "views": 1310000,
+  "viewsRaw": "1.31M",
+  "author": "Pavel Durov",
+  "isEdited": false,
+  "isForwarded": false,
+  "forwardedFrom": null,
+  "forwardedFromName": null,
+  "replyToMessageId": null,
+  "replyToUrl": null,
+  "mediaType": "text",
+  "mediaCount": 0,
+  "photoUrl": null,
+  "photoUrls": [],
+  "videoUrl": null,
+  "videoUrls": [],
+  "videoThumbnailUrl": null,
+  "videoDuration": "0:26",
+  "audioUrl": null,
+  "documentName": null,
+  "documentSize": null,
+  "poll": null,
+  "linkPreview": {
+    "url": "https://t.me/totalglitch_en/121",
+    "siteName": "Telegram",
+    "title": "Total Glitch (En)",
+    "description": "The French story has been revealed. But it turns out France isn't the only country with a cock problem.",
+    "imageUrl": null
+  },
+  "links": [
+    "https://t.me/TotalGlitchBot?startapp",
+    "https://t.me/totalglitch_en/121"
+  ],
+  "hashtags": [],
+  "mentions": [],
+  "emails": [],
+  "reactions": [
+    {
+      "emoji": "⭐",
+      "emojiId": null,
+      "count": "2.55K",
+      "isPaid": true
+    },
+    {
+      "emoji": "",
+      "emojiId": "5399847211989246390",
+      "count": "24.3K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5373223594484587136",
+      "count": "8.24K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5334575279731909928",
+      "count": "5.23K",
+      "isPaid": false
+    }
+  ],
+  "totalReactions": 40320,
+  "commentCount": null,
+  "parentMessageId": null,
+  "scrapedAt": "2026-12-01T17:55:47.627Z"
+},
+{
+  "rowType": "message",
+  "messageId": 575,
+  "channelUsername": "durov",
+  "channelTitle": "Pavel Durov",
+  "url": "https://t.me/durov/575",
+  "date": "2026-11-27T23:00:04+00:00",
+  "text": "🚨 iPhone users are being hacked on a massive scale.\n\nIf your iOS is even slightly outdated, all your data is at risk.\n\nJust opening a website can be enough to get you hacked.\n\nWe're sending this warning to all our users on older iOS versions:",
+  "textHtml": "<tg-emoji emoji-id=\"5395695537687123235\"><i class=\"emoji\" style=\"background-image:url('//telegram.org/img/emoji/40/F09F9AA8.png')\"><b>🚨</b></i></tg-emoji> iPhone users are being hacked on a massive scale.<br><br>If your iOS is even slightly outdated, all your data is at risk.<br><br>Just opening a website can be enough to get you hacked.<br><br>We're sending this warning to all our users on older iOS versions:",
+  "views": 1980000,
+  "viewsRaw": "1.98M",
+  "author": "Pavel Durov",
+  "isEdited": false,
+  "isForwarded": false,
+  "forwardedFrom": null,
+  "forwardedFromName": null,
+  "replyToMessageId": null,
+  "replyToUrl": null,
+  "mediaType": "photo",
+  "mediaCount": 1,
+  "photoUrl": "https://cdn4.telesco.pe/file/KNQcl-bAHW6WeQI5aEmre-JQImzMxlub3z3V1IvKmfoXWWIOv1zUE0Y5dPKhUgnu4vbfpJZgk7ROnjsSnehFYmfUv6jtgX8_4eDXj6_lZbCgDfi5WVNvIDK5StVvaKmO5_sInWFQFy-RGhdoy9Ov6SVX3sRwObnDSChodTzydJhlyVs1eRPRHNCy-1Ya9aJop017NfJinhzC6DGsj3f1xn70dodbnE7s2hBAdeGnzqaTTWtDZYw8nw-Bah_vzRhaw_8iKfNZUDvR67xr-kTAjQcaM6-JhYv3-bu0uSZgmcp3iyRpMJupeTH9D5qtRrVvKSKReSfBzbihR1-BYpQwmA.jpg",
+  "photoUrls": [
+    "https://cdn4.telesco.pe/file/KNQcl-bAHW6WeQI5aEmre-JQImzMxlub3z3V1IvKmfoXWWIOv1zUE0Y5dPKhUgnu4vbfpJZgk7ROnjsSnehFYmfUv6jtgX8_4eDXj6_lZbCgDfi5WVNvIDK5StVvaKmO5_sInWFQFy-RGhdoy9Ov6SVX3sRwObnDSChodTzydJhlyVs1eRPRHNCy-1Ya9aJop017NfJinhzC6DGsj3f1xn70dodbnE7s2hBAdeGnzqaTTWtDZYw8nw-Bah_vzRhaw_8iKfNZUDvR67xr-kTAjQcaM6-JhYv3-bu0uSZgmcp3iyRpMJupeTH9D5qtRrVvKSKReSfBzbihR1-BYpQwmA.jpg"
+  ],
+  "videoUrl": null,
+  "videoUrls": [],
+  "videoThumbnailUrl": null,
+  "videoDuration": null,
+  "audioUrl": null,
+  "documentName": null,
+  "documentSize": null,
+  "poll": null,
+  "linkPreview": null,
+  "links": [],
+  "hashtags": [],
+  "mentions": [],
+  "emails": [],
+  "reactions": [
+    {
+      "emoji": "⭐",
+      "emojiId": null,
+      "count": "3.91K",
+      "isPaid": true
+    },
+    {
+      "emoji": "",
+      "emojiId": "5399847211989246390",
+      "count": "33.7K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5373223594484587136",
+      "count": "12.3K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5334575279731909928",
+      "count": "8.9K",
+      "isPaid": false
+    }
+  ],
+  "totalReactions": 58810,
+  "commentCount": null,
+  "parentMessageId": null,
+  "scrapedAt": "2026-12-01T17:55:47.627Z"
+},
+{
+  "rowType": "message",
+  "messageId": 574,
+  "channelUsername": "durov",
+  "channelTitle": "Pavel Durov",
+  "url": "https://t.me/durov/574",
+  "date": "2026-11-26T15:26:13+00:00",
+  "text": "Telegram gifts are the only NFTs still alive.\n\n📈 They are up 2.5x since issuance 1–2 years ago, despite crypto winter.\n\nThis week, P2P gift trading on Telegram moved on-chain:\n\n— Sales & offers run on smart contracts.\n\n— Grams go instantly to sellers' wallets.\n\n— Fees cut from 10% to 2% 🎉",
+  "textHtml": "Telegram gifts are the only NFTs still alive.<br><br><i class=\"emoji\" style=\"background-image:url('//telegram.org/img/emoji/40/F09F9388.png')\"><b>📈</b></i> They are up <b>2.5x</b> since issuance <b>1–2</b> years ago, despite crypto winter.<br><br>This week, P2P gift trading on Telegram moved on-chain:<br><br>— Sales &amp; offers run on smart contracts.<br><br>— Grams go instantly to sellers' wallets.<br><br>— Fees cut from <b>10%</b> to <b>2%</b> <i class=\"emoji\" style=\"background-image:url('//telegram.org/img/emoji/40/F09F8E89.png')\"><b>🎉</b></i>",
+  "views": 1630000,
+  "viewsRaw": "1.63M",
+  "author": "Pavel Durov",
+  "isEdited": false,
+  "isForwarded": false,
+  "forwardedFrom": null,
+  "forwardedFromName": null,
+  "replyToMessageId": null,
+  "replyToUrl": null,
+  "mediaType": "text",
+  "mediaCount": 0,
+  "photoUrl": null,
+  "photoUrls": [],
+  "videoUrl": null,
+  "videoUrls": [],
+  "videoThumbnailUrl": null,
+  "videoDuration": null,
+  "audioUrl": null,
+  "documentName": null,
+  "documentSize": null,
+  "poll": null,
+  "linkPreview": null,
+  "links": [],
+  "hashtags": [],
+  "mentions": [],
+  "emails": [],
+  "reactions": [
+    {
+      "emoji": "⭐",
+      "emojiId": null,
+      "count": "6.84K",
+      "isPaid": true
+    },
+    {
+      "emoji": "",
+      "emojiId": "5373223594484587136",
+      "count": "21.1K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5399847211989246390",
+      "count": "7.83K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5334575279731909928",
+      "count": "5.64K",
+      "isPaid": false
+    }
+  ],
+  "totalReactions": 41410,
+  "commentCount": null,
+  "parentMessageId": null,
+  "scrapedAt": "2026-12-01T17:55:47.627Z"
+},
+{
+  "rowType": "message",
+  "messageId": 573,
+  "channelUsername": "durov",
+  "channelTitle": "Pavel Durov",
+  "url": "https://t.me/durov/573",
+  "date": "2026-11-25T12:56:51+00:00",
+  "text": "💰 He actually paid $1,000,000 in Grams for @liar.\n\nhttps://fragment.com/username/liar\n\nI'd say he's trustworthy, but I don't want to damage his new brand.",
+  "textHtml": "<tg-emoji emoji-id=\"5375296873982604963\"><i class=\"emoji\" style=\"background-image:url('//telegram.org/img/emoji/40/F09F92B0.png')\"><b>💰</b></i></tg-emoji> He actually paid <b>$1,000,000</b> in Grams for <a href=\"https://t.me/liar\" target=\"_blank\">@liar</a>.<br><br><a href=\"https://fragment.com/username/liar\" target=\"_blank\" rel=\"noopener\">https://fragment.com/username/liar</a><br><br>I'd say he's trustworthy, but I don't want to damage his new brand.",
+  "views": 1730000,
+  "viewsRaw": "1.73M",
+  "author": "Pavel Durov",
+  "isEdited": false,
+  "isForwarded": false,
+  "forwardedFrom": null,
+  "forwardedFromName": null,
+  "replyToMessageId": 572,
+  "replyToUrl": "https://t.me/durov/572",
+  "mediaType": "text",
+  "mediaCount": 0,
+  "photoUrl": null,
+  "photoUrls": [],
+  "videoUrl": null,
+  "videoUrls": [],
+  "videoThumbnailUrl": null,
+  "videoDuration": null,
+  "audioUrl": null,
+  "documentName": null,
+  "documentSize": null,
+  "poll": null,
+  "linkPreview": null,
+  "links": [
+    "https://fragment.com/username/liar"
+  ],
+  "hashtags": [],
+  "mentions": [
+    "@liar"
+  ],
+  "emails": [],
+  "reactions": [
+    {
+      "emoji": "⭐",
+      "emojiId": null,
+      "count": "2.57K",
+      "isPaid": true
+    },
+    {
+      "emoji": "",
+      "emojiId": "5334575279731909928",
+      "count": "18.6K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5373223594484587136",
+      "count": "7.79K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5399847211989246390",
+      "count": "5.59K",
+      "isPaid": false
+    }
+  ],
+  "totalReactions": 34550,
+  "commentCount": null,
+  "parentMessageId": null,
+  "scrapedAt": "2026-12-01T17:55:47.627Z"
+},
+{
+  "rowType": "message",
+  "messageId": 572,
+  "channelUsername": "durov",
+  "channelTitle": "Pavel Durov",
+  "url": "https://t.me/durov/572",
+  "date": "2026-11-24T21:48:27+00:00",
+  "text": "Someone offered me $1M for the @liar username on Telegram.\n\nI want to believe the money is real.\n\nBut it's hard to trust a man who wants to be known as @liar 🤔",
+  "textHtml": "Someone offered me $1M for the <a href=\"https://t.me/liar\" target=\"_blank\">@liar</a> username on Telegram.<br><br>I want to believe the money is real.<br><br>But it's hard to trust a man who wants to be known as <a href=\"https://t.me/liar\" target=\"_blank\">@liar</a> <tg-emoji emoji-id=\"5240156432388608978\"><i class=\"emoji\" style=\"background-image:url('//telegram.org/img/emoji/40/F09FA494.png')\"><b>🤔</b></i></tg-emoji>",
+  "views": 1790000,
+  "viewsRaw": "1.79M",
+  "author": "Pavel Durov",
+  "isEdited": false,
+  "isForwarded": false,
+  "forwardedFrom": null,
+  "forwardedFromName": null,
+  "replyToMessageId": null,
+  "replyToUrl": null,
+  "mediaType": "text",
+  "mediaCount": 0,
+  "photoUrl": null,
+  "photoUrls": [],
+  "videoUrl": null,
+  "videoUrls": [],
+  "videoThumbnailUrl": null,
+  "videoDuration": null,
+  "audioUrl": null,
+  "documentName": null,
+  "documentSize": null,
+  "poll": null,
+  "linkPreview": null,
+  "links": [],
+  "hashtags": [],
+  "mentions": [
+    "@liar"
+  ],
+  "emails": [],
+  "reactions": [
+    {
+      "emoji": "⭐",
+      "emojiId": null,
+      "count": "2.27K",
+      "isPaid": true
+    },
+    {
+      "emoji": "",
+      "emojiId": "5373223594484587136",
+      "count": "39.9K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5399847211989246390",
+      "count": "10.6K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5334575279731909928",
+      "count": "7.56K",
+      "isPaid": false
+    }
+  ],
+  "totalReactions": 60330,
+  "commentCount": null,
+  "parentMessageId": null,
+  "scrapedAt": "2026-12-01T17:55:47.627Z"
+},
+{
+  "rowType": "message",
+  "messageId": 570,
+  "channelUsername": "durov",
+  "channelTitle": "Pavel Durov",
+  "url": "https://t.me/durov/570",
+  "date": "2026-11-23T21:00:12+00:00",
+  "text": "🎉 Jensen's back.\n\nNvidia's board finally understood that a CEO has to evaluate Chinese models personally.\n\nYou can't delegate that.",
+  "textHtml": "<i class=\"emoji\" style=\"background-image:url('//telegram.org/img/emoji/40/F09F8E89.png')\"><b>🎉</b></i> Jensen's back. <br><br>Nvidia's board finally understood that a CEO has to evaluate Chinese models personally. <br><br>You can't delegate that.",
+  "views": 1980000,
+  "viewsRaw": "1.98M",
+  "author": "Pavel Durov",
+  "isEdited": true,
+  "isForwarded": false,
+  "forwardedFrom": null,
+  "forwardedFromName": null,
+  "replyToMessageId": null,
+  "replyToUrl": null,
+  "mediaType": "text",
+  "mediaCount": 0,
+  "photoUrl": null,
+  "photoUrls": [],
+  "videoUrl": null,
+  "videoUrls": [],
+  "videoThumbnailUrl": null,
+  "videoDuration": null,
+  "audioUrl": null,
+  "documentName": null,
+  "documentSize": null,
+  "poll": null,
+  "linkPreview": null,
+  "links": [],
+  "hashtags": [],
+  "mentions": [],
+  "emails": [],
+  "reactions": [
+    {
+      "emoji": "⭐",
+      "emojiId": null,
+      "count": "6.73K",
+      "isPaid": true
+    },
+    {
+      "emoji": "",
+      "emojiId": "5334575279731909928",
+      "count": "45.2K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5399847211989246390",
+      "count": "14.1K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5373223594484587136",
+      "count": "12.6K",
+      "isPaid": false
+    }
+  ],
+  "totalReactions": 78630,
+  "commentCount": null,
+  "parentMessageId": null,
+  "scrapedAt": "2026-12-01T17:55:47.627Z"
+},
+{
+  "rowType": "message",
+  "messageId": 569,
+  "channelUsername": "durov",
+  "channelTitle": "Pavel Durov",
+  "url": "https://t.me/durov/569",
+  "date": "2026-11-22T22:17:13+00:00",
+  "text": "The least realistic thing about GTA VI is that Jason and Lucia run a whole criminal operation without a single Telegram group.",
+  "textHtml": "The least realistic thing about GTA VI is that Jason and Lucia run a whole criminal operation without a single Telegram group.",
+  "views": 2550000,
+  "viewsRaw": "2.55M",
+  "author": "Pavel Durov",
+  "isEdited": false,
+  "isForwarded": false,
+  "forwardedFrom": null,
+  "forwardedFromName": null,
+  "replyToMessageId": null,
+  "replyToUrl": null,
+  "mediaType": "text",
+  "mediaCount": 0,
+  "photoUrl": null,
+  "photoUrls": [],
+  "videoUrl": null,
+  "videoUrls": [],
+  "videoThumbnailUrl": null,
+  "videoDuration": null,
+  "audioUrl": null,
+  "documentName": null,
+  "documentSize": null,
+  "poll": null,
+  "linkPreview": null,
+  "links": [],
+  "hashtags": [],
+  "mentions": [],
+  "emails": [],
+  "reactions": [
+    {
+      "emoji": "⭐",
+      "emojiId": null,
+      "count": "18.1K",
+      "isPaid": true
+    },
+    {
+      "emoji": "",
+      "emojiId": "5399847211989246390",
+      "count": "94.4K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5373223594484587136",
+      "count": "36.9K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5334575279731909928",
+      "count": "18.7K",
+      "isPaid": false
+    }
+  ],
+  "totalReactions": 168100,
+  "commentCount": null,
+  "parentMessageId": null,
+  "scrapedAt": "2026-12-01T17:55:47.627Z"
+},
+{
+  "rowType": "message",
+  "messageId": 568,
+  "channelUsername": "durov",
+  "channelTitle": "Pavel Durov",
+  "url": "https://t.me/durov/568",
+  "date": "2026-11-21T22:48:52+00:00",
+  "text": "You won't look professional in 2027 if your QR is unpimped.",
+  "textHtml": "You won't look professional in 2027 if your QR is unpimped.",
+  "views": 2240000,
+  "viewsRaw": "2.24M",
+  "author": "Pavel Durov",
+  "isEdited": false,
+  "isForwarded": false,
+  "forwardedFrom": null,
+  "forwardedFromName": null,
+  "replyToMessageId": null,
+  "replyToUrl": null,
+  "mediaType": "video",
+  "mediaCount": 1,
+  "photoUrl": null,
+  "photoUrls": [],
+  "videoUrl": "https://cdn4.telesco.pe/file/e865fee2c6.mp4?token=npiTTwJ0Ij17gu5eDhIPoT4bUAN0HAjklhaoqzUzAQoimyeYjp5I6kVIJqZU9cEyKKw3tVpcwHaZtp1NOWjwjyT9NGlb-2x_tNHflKbxrD5boVKTJasQa8gySSuGJGkOWFX-63Ua9oAfW7p-tgho6NvmSHBS1iekR809qleNF3u-1dAejHwGgAF99T1e-Qcd3QAUnhSRaX7ZmEt1NfDB7A3Lldd8aEeYqO3ICY3QSXVexOLPU6ETup9ismWNmFHFcF6Y131ZwkKUvmjGHLPhGZTHQiA6nqz9-lWry_AmcjHjNAr9qbnE141HmvhSFjtkfO7zNIktz668SFDSitZzhW1VJmVnpqP0rBwV9m6FgK2rt0LUDgk0rEtMQeRiSn6qlxBUZitTwj6XZkOsJ9NvzxhfQWOXkoFW56fqaaPSOz7JOOoRqZTtEr9ikq1p7KWSqXudjRv_MSKOueJ8Cx_4J26PI0L9hQIX5iyWYwDBhyT-jitiR-MjECIwYf7QDb6axVn05ZH6YCuCQ_d7YLt1ISGtHl72MRDWZy2djAa0BYQNjsP57EN92zCaJ-4E7eii7MwPjduBRjik8_0BvRw2iEHyzYRL6vYbgY_Qmc-etiMCoGYVCkR5bJ0tF8z6mqEhR1cwDMmKCLxXtAN3V_W8N30g8yOOxFsQkWir2WcaI68",
+  "videoUrls": [
+    "https://cdn4.telesco.pe/file/e865fee2c6.mp4?token=npiTTwJ0Ij17gu5eDhIPoT4bUAN0HAjklhaoqzUzAQoimyeYjp5I6kVIJqZU9cEyKKw3tVpcwHaZtp1NOWjwjyT9NGlb-2x_tNHflKbxrD5boVKTJasQa8gySSuGJGkOWFX-63Ua9oAfW7p-tgho6NvmSHBS1iekR809qleNF3u-1dAejHwGgAF99T1e-Qcd3QAUnhSRaX7ZmEt1NfDB7A3Lldd8aEeYqO3ICY3QSXVexOLPU6ETup9ismWNmFHFcF6Y131ZwkKUvmjGHLPhGZTHQiA6nqz9-lWry_AmcjHjNAr9qbnE141HmvhSFjtkfO7zNIktz668SFDSitZzhW1VJmVnpqP0rBwV9m6FgK2rt0LUDgk0rEtMQeRiSn6qlxBUZitTwj6XZkOsJ9NvzxhfQWOXkoFW56fqaaPSOz7JOOoRqZTtEr9ikq1p7KWSqXudjRv_MSKOueJ8Cx_4J26PI0L9hQIX5iyWYwDBhyT-jitiR-MjECIwYf7QDb6axVn05ZH6YCuCQ_d7YLt1ISGtHl72MRDWZy2djAa0BYQNjsP57EN92zCaJ-4E7eii7MwPjduBRjik8_0BvRw2iEHyzYRL6vYbgY_Qmc-etiMCoGYVCkR5bJ0tF8z6mqEhR1cwDMmKCLxXtAN3V_W8N30g8yOOxFsQkWir2WcaI68"
+  ],
+  "videoThumbnailUrl": "https://cdn4.telesco.pe/file/TMtMzfPwAJdvz12luYBvLcWHyDlSFXRryvHRepDI4RiTZGiCRFj9_QOeMoXVKnMh37us-hlSyqyAuEVlfGzY_ky4ILAMdah-Fb7d2IMXeJXg0feKRhW7J37EVeD0NwpFMZqUSzw3j1fewQRYHrnYvoeTlLdU1Ig2z7sLqXTa3OrKki828_4asMOyFGbgkfJMmD8KmzisymUptvjBZBlqjSbECVb60k6GEnLzpHLLtCFR1s57LOV1bn92hfBxCxc2JV7PXrVjvXGz5IWNzL9JIzvI0S0RccNc_3qRLHu03BHNz2Lor8kWZ9Pxjlw7k11747fNdH7Jv_ZfvbpDWsGPWg",
+  "videoDuration": "0:24",
+  "audioUrl": null,
+  "documentName": null,
+  "documentSize": null,
+  "poll": null,
+  "linkPreview": null,
+  "links": [],
+  "hashtags": [],
+  "mentions": [],
+  "emails": [],
+  "reactions": [
+    {
+      "emoji": "⭐",
+      "emojiId": null,
+      "count": "1.88K",
+      "isPaid": true
+    },
+    {
+      "emoji": "",
+      "emojiId": "5373223594484587136",
+      "count": "22.6K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5399847211989246390",
+      "count": "7.14K",
+      "isPaid": false
+    },
+    {
+      "emoji": "",
+      "emojiId": "5334575279731909928",
+      "count": "5.85K",
+      "isPaid": false
+    }
+  ],
+  "totalReactions": 37470,
+  "commentCount": null,
+  "parentMessageId": null,
+  "scrapedAt": "2026-12-01T17:55:47.627Z"
+}]

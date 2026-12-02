@@ -1,0 +1,44 @@
+LIKHG scraper:
+{
+  "aiLabels": false,
+  "catIds": [
+    "1"
+  ],
+  "keywords": [
+    "騰訊"
+  ],
+  "maxItems": 5,
+  "maxReplies": 5,
+  "mode": "search",
+  "onlyNew": false,
+  "threadIds": [],
+  "threadUrls": [],
+  "bulkInput": "",
+  "order": "desc_reply_time",
+  "proxyConfiguration": {
+    "useApifyProxy": true
+  }
+}
+
+
+Naver Stock
+{
+  "maxResults": 10,
+  "stocks": [
+    "005930"
+  ]
+}
+
+
+Telegram Scraper
+{
+  "channels": [
+    "durov"
+  ],
+  "includeChannelInfo": true,
+  "includeComments": false,
+  "maxMessages": 10,
+  "profileOnly": false,
+  "maxCommentsPerMessage": 20
+}
+
