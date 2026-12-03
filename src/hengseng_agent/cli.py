@@ -25,6 +25,13 @@ from .analytics.support_resistance import (
     persist_support_resistance,
 )
 from .config import get_settings
+from .extraction.llm_sentiment import (
+    DEFAULT_BATCH_SIZE,
+    DEFAULT_MAX_CONCURRENCY,
+    DEFAULT_PROMPT_VERSION,
+    ExtractionReport,
+    extract_signals,
+)
 from .ingestion.apify_social import (
     DEFAULT_LOOKBACK_DAYS,
     SocialIngestReport,
@@ -186,6 +193,29 @@ def _print_news(report: NewsIngestReport) -> None:
         print(f"[news] rows by ticker: {rendered}")
 
 
+def _print_extraction(report: ExtractionReport) -> None:
+    print(
+        f"[extract] model={report.model} queued={report.queued} "
+        f"extracted={report.extracted} failed={report.failed} "
+        f"parse_rate={report.parse_rate:.3f} "
+        f"prompt_tokens={report.prompt_tokens} "
+        f"completion_tokens={report.completion_tokens} "
+        f"latency={report.latency_seconds:.2f}s"
+    )
+    if report.finish_reasons:
+        rendered = " ".join(
+            f"{reason}={count}"
+            for reason, count in sorted(report.finish_reasons.items())
+        )
+        print(f"[extract] finish_reasons: {rendered}")
+    if report.error_types:
+        rendered = " ".join(
+            f"{error_type}={count}"
+            for error_type, count in sorted(report.error_types.items())
+        )
+        print(f"[extract] errors: {rendered}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hengseng",
@@ -212,6 +242,41 @@ def build_parser() -> argparse.ArgumentParser:
     news = subparsers.add_parser("ingest-news", help="Ingest news articles through Exa.")
     _add_common_arguments(news)
     _add_lookback_argument(news)
+
+    extract = subparsers.add_parser(
+        "extract-signals",
+        help="Extract structured bilingual sentiment signals with the LLM.",
+    )
+    _add_common_arguments(extract)
+    extract.add_argument(
+        "--prompt-version",
+        default=DEFAULT_PROMPT_VERSION,
+        help=(
+            "Prompt/schema version used for incremental resume "
+            f"(default: {DEFAULT_PROMPT_VERSION})."
+        ),
+    )
+    extract.add_argument(
+        "--batch-size",
+        type=_positive_int,
+        default=DEFAULT_BATCH_SIZE,
+        metavar="N",
+        help=f"Posts per micro-batch (default: {DEFAULT_BATCH_SIZE}).",
+    )
+    extract.add_argument(
+        "--max-concurrency",
+        type=_positive_int,
+        default=DEFAULT_MAX_CONCURRENCY,
+        metavar="N",
+        help=f"Concurrent batches (default: {DEFAULT_MAX_CONCURRENCY}).",
+    )
+    extract.add_argument(
+        "--limit",
+        type=_positive_int,
+        default=None,
+        metavar="N",
+        help="Process at most N queued items (default: all un-extracted).",
+    )
 
     compute = subparsers.add_parser(
         "compute-sr", help="Compute and persist causal support/resistance levels."
@@ -287,6 +352,22 @@ def _run_news(args: argparse.Namespace, conn, as_of: datetime, symbols):
     _print_news(report)
 
 
+def _run_extract(
+    args: argparse.Namespace, conn, as_of: datetime, symbols
+) -> ExtractionReport:
+    report = extract_signals(
+        conn,
+        symbols=symbols,
+        as_of_utc=as_of,
+        limit=args.limit,
+        prompt_version=args.prompt_version,
+        batch_size=args.batch_size,
+        max_concurrency=args.max_concurrency,
+    )
+    _print_extraction(report)
+    return report
+
+
 def _run_sr(args: argparse.Namespace, conn, as_of: datetime, symbols) -> None:
     targets = symbols or tuple(
         row[0]
@@ -316,6 +397,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     symbols = tuple(args.symbols) if args.symbols else None
     settings = get_settings()
     conn = init_db(settings.db_path)
+    exit_code = 0
     try:
         if args.command in ("ingest-market", "market-sync", "ingest-all"):
             _print_ingest(ingest_market(conn, symbols=symbols, as_of_utc=as_of))
@@ -323,11 +405,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             _run_social(args, conn, as_of, symbols)
         if args.command in ("ingest-news", "ingest-all"):
             _run_news(args, conn, as_of, symbols)
+        if args.command == "extract-signals":
+            report = _run_extract(args, conn, as_of, symbols)
+            if report.queued > 0 and report.extracted == 0 and report.failed > 0:
+                exit_code = 1
         if args.command in ("compute-sr", "market-sync", "ingest-all"):
             _run_sr(args, conn, as_of, symbols)
     finally:
         conn.close()
-    return 0
+    return exit_code
 
 
 if __name__ == "__main__":  # pragma: no cover

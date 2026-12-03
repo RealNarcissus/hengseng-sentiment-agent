@@ -40,8 +40,8 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
-    llm_base_url: str = "https://opencode.ai/zen/go/v1"
-    llm_model: str = "deepseek-v4.1-flash"
+    llm_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    llm_model: str = "gemini-3.5-flash-lite"
     db_path: Path = PROJECT_ROOT / "data" / "hengseng.duckdb"
 
     apify_token: SecretStr | None = None

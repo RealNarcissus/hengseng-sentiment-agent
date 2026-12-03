@@ -44,3 +44,17 @@ def test_default_db_path_lives_in_project_data_dir(
     monkeypatch.delenv("DB_PATH", raising=False)
 
     assert Settings().db_path == PROJECT_ROOT / "data" / "hengseng.duckdb"
+
+
+def test_default_llm_endpoint_targets_gemini_flash_lite(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    settings = Settings(_env_file=None)
+
+    assert (
+        settings.llm_base_url
+        == "https://generativelanguage.googleapis.com/v1beta/openai/"
+    )
+    assert settings.llm_model == "gemini-3.5-flash-lite"

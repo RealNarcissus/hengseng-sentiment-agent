@@ -12,6 +12,7 @@ import pytest
 
 from hengseng_agent import cli
 from hengseng_agent.config import get_settings
+from hengseng_agent.extraction.llm_sentiment import ExtractionReport
 from hengseng_agent.ingestion.market import bar_span_local
 from hengseng_agent.storage.db import init_db
 from hengseng_agent.storage.writers import upsert_rows
@@ -278,3 +279,148 @@ def test_lookback_days_rejects_non_positive_values(command: str, bad: str) -> No
     with pytest.raises(SystemExit) as excinfo:
         cli.main([command, "--lookback-days", bad])
     assert excinfo.value.code == 2
+
+
+def test_extract_signals_parser_defaults_and_overrides() -> None:
+    parser = cli.build_parser()
+
+    defaults = parser.parse_args(["extract-signals"])
+    assert defaults.prompt_version == "v1"
+    assert defaults.batch_size == 16
+    assert defaults.max_concurrency == 3
+    assert defaults.limit is None
+    assert defaults.symbols is None
+
+    overridden = parser.parse_args(
+        [
+            "extract-signals",
+            "--prompt-version",
+            "v2",
+            "--batch-size",
+            "12",
+            "--max-concurrency",
+            "2",
+            "--limit",
+            "5",
+            "--symbol",
+            "0700.HK",
+        ]
+    )
+    assert overridden.prompt_version == "v2"
+    assert overridden.batch_size == 12
+    assert overridden.max_concurrency == 2
+    assert overridden.limit == 5
+    assert overridden.symbols == ["0700.HK"]
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "abc"])
+def test_extract_signals_rejects_non_positive_limits(bad: str) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["extract-signals", "--batch-size", bad])
+    assert excinfo.value.code == 2
+
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["extract-signals", "--limit", bad])
+    assert excinfo.value.code == 2
+
+
+def test_extract_signals_prints_telemetry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db_path = tmp_path / "extract.duckdb"
+    init_db(db_path).close()
+    report = ExtractionReport(
+        queued=2,
+        extracted=1,
+        failed=1,
+        parse_rate=0.5,
+        prompt_tokens=10,
+        completion_tokens=4,
+        finish_reasons={"stop": 1},
+        error_types={"length": 1},
+        latency_seconds=0.1,
+        model="fake",
+    )
+    monkeypatch.setattr(cli, "extract_signals", lambda *args, **kwargs: report)
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    get_settings.cache_clear()
+    try:
+        code = cli.main(["extract-signals"])
+    finally:
+        get_settings.cache_clear()
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "[extract] model=fake queued=2 extracted=1 failed=1" in out
+    assert "parse_rate=0.500" in out
+    assert "prompt_tokens=10" in out
+    assert "completion_tokens=4" in out
+    assert "finish_reasons: stop=1" in out
+    assert "errors: length=1" in out
+
+
+def test_extract_signals_returns_one_when_every_queued_item_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db_path = tmp_path / "extract-fail.duckdb"
+    init_db(db_path).close()
+    report = ExtractionReport(
+        queued=2,
+        extracted=0,
+        failed=2,
+        parse_rate=0.0,
+        prompt_tokens=20,
+        completion_tokens=8,
+        finish_reasons={"length": 1},
+        error_types={"length": 2},
+        latency_seconds=0.1,
+        model="fake",
+    )
+    monkeypatch.setattr(cli, "extract_signals", lambda *args, **kwargs: report)
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    get_settings.cache_clear()
+    try:
+        code = cli.main(["extract-signals"])
+    finally:
+        get_settings.cache_clear()
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "extracted=0 failed=2" in out
+
+
+def test_extract_signals_default_run_enforces_a_utc_causal_cutoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "extract-as-of.duckdb"
+    init_db(db_path).close()
+    captured: dict[str, object] = {}
+
+    def fake_extract(conn, **kwargs):
+        captured.update(kwargs)
+        return ExtractionReport(
+            queued=0,
+            extracted=0,
+            failed=0,
+            parse_rate=0.0,
+            prompt_tokens=0,
+            completion_tokens=0,
+            finish_reasons={},
+            error_types={},
+            latency_seconds=0.0,
+            model="fake",
+        )
+
+    monkeypatch.setattr(cli, "extract_signals", fake_extract)
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    get_settings.cache_clear()
+    try:
+        code = cli.main(["extract-signals"])
+    finally:
+        get_settings.cache_clear()
+
+    assert code == 0
+    cutoff = captured["as_of_utc"]
+    assert isinstance(cutoff, datetime)
+    assert cutoff.tzinfo is not None
+    assert cutoff.utcoffset() == timedelta(0)
