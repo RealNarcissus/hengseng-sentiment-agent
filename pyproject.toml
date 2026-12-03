@@ -39,7 +39,7 @@ hengseng = "hengseng_agent.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-hengseng_agent = ["py.typed"]
+hengseng_agent = ["py.typed", "**/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

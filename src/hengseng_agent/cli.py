@@ -8,6 +8,8 @@ Usage::
     python -m hengseng_agent.cli compute-sr [--symbol 0700.HK ...]
     python -m hengseng_agent.cli market-sync
     python -m hengseng_agent.cli ingest-all
+    python -m hengseng_agent.cli train-predict [--as-of ...] [--output PATH]
+    python -m hengseng_agent.cli verify-predictions
 
 Every command opens ``Settings.db_path`` through :func:`init_db`, so the schema
 is created on a fresh checkout before the first write.
@@ -43,6 +45,14 @@ from .ingestion.market import (
     HOUR_INTERVAL_MINUTES,
     IngestResult,
     ingest_market,
+)
+from .modeling.features import FEATURE_STAGES
+from .modeling.models import DEFAULT_COST_BPS, N_FOLDS
+from .modeling.pipeline import (
+    DEFAULT_REPORT_PATH,
+    TrainingReport,
+    run_training_and_predictions,
+    verify_prediction_ledger,
 )
 from .storage.db import init_db
 from .time_utils import ensure_utc, utc_now
@@ -100,6 +110,19 @@ def _positive_int(value: str) -> int:
         raise argparse.ArgumentTypeError(f"invalid int value: {value!r}") from exc
     if parsed <= 0:
         raise argparse.ArgumentTypeError(f"must be a positive integer, got {parsed}")
+    return parsed
+
+
+def _non_negative_float(value: str) -> float:
+    """``argparse`` type for a finite, non-negative float (e.g. bps costs)."""
+    try:
+        parsed = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid float value: {value!r}") from exc
+    if not (parsed >= 0.0) or parsed == float("inf"):
+        raise argparse.ArgumentTypeError(
+            f"must be a finite non-negative number, got {value!r}"
+        )
     return parsed
 
 
@@ -216,6 +239,41 @@ def _print_extraction(report: ExtractionReport) -> None:
         print(f"[extract] errors: {rendered}")
 
 
+def _format_metric(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:.4f}"
+
+
+def _print_training(report: TrainingReport) -> None:
+    print(
+        f"[train] as_of={report.as_of_utc.isoformat()} "
+        f"model_version={report.model_version} cost_bps={report.cost_bps:g}"
+    )
+    print(
+        "[train] sentiment_window_start="
+        f"{report.sentiment_window_start_utc.isoformat()}"
+    )
+    for regime, stages in report.evaluations.items():
+        for stage, evaluation in stages.items():
+            metrics = evaluation.metrics["pooled"]
+            print(
+                f"[ablate] {regime}/{stage} rows={metrics['n_rows']} "
+                f"rmse={_format_metric(metrics['rmse'])} "
+                f"zero_rmse={_format_metric(metrics['zero_baseline_rmse'])} "
+                f"dir={_format_metric(metrics['directional_accuracy'])} "
+                f"ic={_format_metric(metrics['spearman_ic'])} "
+                f"gross_sharpe={_format_metric(metrics['gross_sharpe'])} "
+                f"net_sharpe={_format_metric(metrics['net_sharpe'])} "
+                f"net_return={_format_metric(metrics['total_net_return'])}"
+            )
+    tickers = len({forecast["symbol"] for forecast in report.forecasts})
+    print(
+        f"[predict] wrote {report.ledger_rows_written} forward forecasts "
+        f"({tickers} tickers x {len(FEATURE_STAGES)} stages)"
+    )
+    if report.report_path is not None:
+        print(f"[predict] ablation report: {report.report_path}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hengseng",
@@ -327,6 +385,52 @@ def build_parser() -> argparse.ArgumentParser:
         default=HOUR_INTERVAL_MINUTES,
     )
     everything.add_argument("--max-levels", type=int, default=5)
+
+    train = subparsers.add_parser(
+        "train-predict",
+        help=(
+            "Run the purged walk-forward ablation, then write forward "
+            "next-bar forecasts for every ticker and stage."
+        ),
+    )
+    train.add_argument(
+        "--as-of",
+        dest="as_of",
+        metavar="ISO8601",
+        type=_utc_timestamp,
+        help="Causal cutoff with an explicit UTC offset (default: now).",
+    )
+    train.add_argument(
+        "--model-version",
+        default="v1",
+        help="Model version recorded in prediction_ledger (default: v1).",
+    )
+    train.add_argument(
+        "--cost-bps",
+        type=_non_negative_float,
+        default=DEFAULT_COST_BPS,
+        metavar="BPS",
+        help=f"One-way cost per position change in basis points (default: {DEFAULT_COST_BPS:g}).",
+    )
+    train.add_argument(
+        "--folds",
+        type=_positive_int,
+        default=N_FOLDS,
+        metavar="N",
+        help=f"Walk-forward folds per regime (default: {N_FOLDS}).",
+    )
+    train.add_argument(
+        "--output",
+        dest="output",
+        metavar="PATH",
+        default=str(DEFAULT_REPORT_PATH),
+        help=f"Ablation JSON report path (default: {DEFAULT_REPORT_PATH}).",
+    )
+
+    subparsers.add_parser(
+        "verify-predictions",
+        help="Reconcile unverified prediction_ledger rows against realized 1h bars.",
+    )
     return parser
 
 
@@ -392,9 +496,10 @@ def _run_sr(args: argparse.Namespace, conn, as_of: datetime, symbols) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     # ``--as-of`` is already a UTC datetime and ``--symbol`` is already a known
-    # ticker: argparse rejected anything else before this point.
-    as_of = args.as_of or utc_now()
-    symbols = tuple(args.symbols) if args.symbols else None
+    # ticker: argparse rejected anything else before this point. Commands that
+    # take neither (verify-predictions) fall back to the current instant.
+    as_of = getattr(args, "as_of", None) or utc_now()
+    symbols = tuple(args.symbols) if getattr(args, "symbols", None) else None
     settings = get_settings()
     conn = init_db(settings.db_path)
     exit_code = 0
@@ -411,6 +516,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                 exit_code = 1
         if args.command in ("compute-sr", "market-sync", "ingest-all"):
             _run_sr(args, conn, as_of, symbols)
+        if args.command == "train-predict":
+            report = run_training_and_predictions(
+                conn,
+                as_of_utc=as_of,
+                model_version=args.model_version,
+                cost_bps=args.cost_bps,
+                report_path=args.output,
+                n_folds=args.folds,
+            )
+            _print_training(report)
+        if args.command == "verify-predictions":
+            verified = verify_prediction_ledger(conn)
+            print(f"[verify] verified={verified} prediction(s)")
     finally:
         conn.close()
     return exit_code

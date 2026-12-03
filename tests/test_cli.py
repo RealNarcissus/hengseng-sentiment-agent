@@ -14,6 +14,9 @@ from hengseng_agent import cli
 from hengseng_agent.config import get_settings
 from hengseng_agent.extraction.llm_sentiment import ExtractionReport
 from hengseng_agent.ingestion.market import bar_span_local
+from hengseng_agent.modeling.features import FEATURE_STAGES
+from hengseng_agent.modeling.models import StageEvaluation
+from hengseng_agent.modeling.pipeline import DEFAULT_REPORT_PATH, TrainingReport
 from hengseng_agent.storage.db import init_db
 from hengseng_agent.storage.writers import upsert_rows
 from hengseng_agent.universe import ExchangeCode
@@ -424,3 +427,155 @@ def test_extract_signals_default_run_enforces_a_utc_causal_cutoff(
     assert isinstance(cutoff, datetime)
     assert cutoff.tzinfo is not None
     assert cutoff.utcoffset() == timedelta(0)
+
+
+def test_train_predict_parser_defaults_and_validation() -> None:
+    parser = cli.build_parser()
+
+    defaults = parser.parse_args(["train-predict"])
+    assert defaults.as_of is None
+    assert defaults.model_version == "v1"
+    assert defaults.cost_bps == 12.0
+    assert defaults.folds == 4
+    assert defaults.output == str(DEFAULT_REPORT_PATH)
+
+    overridden = parser.parse_args(
+        [
+            "train-predict",
+            "--as-of",
+            "2026-12-03T14:00:00Z",
+            "--model-version",
+            "v9",
+            "--cost-bps",
+            "5.5",
+            "--folds",
+            "2",
+            "--output",
+            "/tmp/ablation.json",
+        ]
+    )
+    assert overridden.as_of == datetime(2026, 12, 3, 14, 0, tzinfo=UTC)
+    assert overridden.model_version == "v9"
+    assert overridden.cost_bps == 5.5
+    assert overridden.folds == 2
+    assert overridden.output == "/tmp/ablation.json"
+
+    parser.parse_args(["verify-predictions"])
+
+    for bad in ("-1", "abc", "inf", "nan"):
+        with pytest.raises(SystemExit) as excinfo:
+            cli.main(["train-predict", "--cost-bps", bad])
+        assert excinfo.value.code == 2
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["train-predict", "--folds", "0"])
+    assert excinfo.value.code == 2
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["train-predict", "--as-of", "yesterday"])
+    assert excinfo.value.code == 2
+
+
+def _fake_training_report(report_path: Path) -> TrainingReport:
+    metrics = {
+        "n_rows": 10,
+        "rmse": 0.01,
+        "zero_baseline_rmse": 0.012,
+        "directional_accuracy": 0.5,
+        "spearman_ic": 0.0,
+        "gross_sharpe": 0.1,
+        "net_sharpe": -0.2,
+        "total_net_return": -0.01,
+    }
+    evaluation = StageEvaluation(
+        stage="price_tech",
+        features=(),
+        metrics={"pooled": metrics, "HKEX": metrics, "KRX": metrics},
+        feature_importances={},
+        folds=(),
+        n_rows=10,
+        n_timestamps=5,
+        skipped_folds=0,
+        residual_sigma=0.01,
+        training_rows=50,
+    )
+    return TrainingReport(
+        as_of_utc=datetime(2026, 12, 3, 14, 0, tzinfo=UTC),
+        sentiment_window_start_utc=datetime(2026, 11, 23, 1, 0, tzinfo=UTC),
+        model_version="v7",
+        cost_bps=10.0,
+        evaluations={"full_history": {"price_tech": evaluation}},
+        forecasts=tuple(
+            {"symbol": "0700.HK", "model_stage": stage} for stage in FEATURE_STAGES
+        ),
+        ledger_rows_written=4,
+        report_path=report_path,
+    )
+
+
+def test_train_predict_runs_the_pipeline_and_prints_the_ablation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    db_path = tmp_path / "train.duckdb"
+    init_db(db_path).close()
+    report_path = tmp_path / "ablation.json"
+    captured: dict[str, object] = {}
+
+    def fake_run(conn, **kwargs):
+        captured.update(kwargs)
+        return _fake_training_report(Path(kwargs["report_path"]))
+
+    monkeypatch.setattr(cli, "run_training_and_predictions", fake_run)
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    get_settings.cache_clear()
+    try:
+        code = cli.main(
+            [
+                "train-predict",
+                "--as-of",
+                "2026-12-03T14:00:00Z",
+                "--model-version",
+                "v7",
+                "--cost-bps",
+                "10",
+                "--folds",
+                "2",
+                "--output",
+                str(report_path),
+            ]
+        )
+    finally:
+        get_settings.cache_clear()
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert captured["as_of_utc"] == datetime(2026, 12, 3, 14, 0, tzinfo=UTC)
+    assert captured["model_version"] == "v7"
+    assert captured["cost_bps"] == 10.0
+    assert captured["n_folds"] == 2
+    assert captured["report_path"] == str(report_path)
+    assert "[train] as_of=2026-12-03T14:00:00+00:00 model_version=v7 cost_bps=10" in out
+    assert "sentiment_window_start=2026-11-23T01:00:00+00:00" in out
+    assert "[ablate] full_history/price_tech rows=10" in out
+    assert "net_sharpe=-0.2000" in out
+    assert "[predict] wrote 4 forward forecasts (1 tickers x 4 stages)" in out
+    assert f"[predict] ablation report: {report_path}" in out
+
+
+def test_verify_predictions_prints_the_reconciled_count(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    db_path = tmp_path / "verify.duckdb"
+    init_db(db_path).close()
+    monkeypatch.setattr(cli, "verify_prediction_ledger", lambda conn: 3)
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    get_settings.cache_clear()
+    try:
+        code = cli.main(["verify-predictions"])
+    finally:
+        get_settings.cache_clear()
+
+    assert code == 0
+    assert "[verify] verified=3 prediction(s)" in capsys.readouterr().out

@@ -435,16 +435,54 @@ def _rank_score(level: SRLevel, current_price: float, proximity_scale: float = 0
     return level.strength * closeness
 
 
-def compute_support_resistance(
-    conn: duckdb.DuckDBPyConnection,
+def _closed_bars(bars: pd.DataFrame | None, as_of: datetime) -> pd.DataFrame:
+    """Return bars whose window has closed at ``as_of``, oldest first.
+
+    The filter is applied even when the caller already truncated the frame:
+    causality is the helper's own guarantee, not a caller convention.
+    """
+    columns = (
+        "bar_start_utc",
+        "bar_end_utc",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+    )
+    if bars is None or bars.empty:
+        return pd.DataFrame(columns=columns)
+    ends = pd.to_datetime(bars["bar_end_utc"], utc=True)
+    closed = bars.loc[ends <= as_of].copy()
+    if closed.empty:
+        return closed
+    closed["bar_end_utc"] = pd.to_datetime(closed["bar_end_utc"], utc=True)
+    closed["bar_start_utc"] = pd.to_datetime(closed["bar_start_utc"], utc=True)
+    for column in ("open", "high", "low", "close", "volume"):
+        if column in closed.columns:
+            closed[column] = pd.to_numeric(
+                closed[column], errors="coerce"
+            ).astype("float64")
+    return closed.sort_values("bar_start_utc").reset_index(drop=True)
+
+
+def compute_support_resistance_from_bars(
     symbol: str,
+    bars_1h: pd.DataFrame,
+    bars_1d: pd.DataFrame,
     as_of_utc: datetime | str,
     *,
     reference_interval_minutes: int = DEFAULT_REFERENCE_INTERVAL_MINUTES,
     max_levels: int = 5,
     max_distance_pct: float = MAX_LEVEL_DISTANCE_PCT,
 ) -> SupportResistanceSummary:
-    """Compute the causal S/R picture for ``symbol`` at ``as_of_utc``.
+    """Compute the causal S/R picture from in-memory bars.
+
+    This is the pure core of :func:`compute_support_resistance`: it filters both
+    frames to ``bar_end_utc <= as_of_utc`` before doing any work, so passing a
+    full historical frame can never leak future bars into a historical snapshot.
+    Keeping the frames in memory makes historical featurization ~100x faster
+    than round-tripping every ``as_of`` through DuckDB.
 
     ``max_distance_pct`` bounds the retained levels to actionable ones around
     ``current_price``; ``strength`` still records the raw recency-weighted
@@ -458,8 +496,15 @@ def compute_support_resistance(
         raise ValueError(f"max_levels must be positive, got {max_levels}.")
     if max_distance_pct <= 0:
         raise ValueError(f"max_distance_pct must be positive, got {max_distance_pct}.")
-
-    reference = load_bars(conn, symbol, reference_interval_minutes, as_of)
+    if reference_interval_minutes == HOUR_INTERVAL_MINUTES:
+        reference = _closed_bars(bars_1h, as_of)
+    elif reference_interval_minutes == DAY_INTERVAL_MINUTES:
+        reference = _closed_bars(bars_1d, as_of)
+    else:
+        raise ValueError(
+            f"Unsupported reference_interval_minutes {reference_interval_minutes}; "
+            f"expected {HOUR_INTERVAL_MINUTES} or {DAY_INTERVAL_MINUTES}."
+        )
     if reference.empty:
         raise ValueError(
             f"{symbol}: no closed {reference_interval_minutes}m bars at or before "
@@ -469,8 +514,8 @@ def compute_support_resistance(
     if not math.isfinite(current_price) or current_price <= 0:
         raise ValueError(f"{symbol}: invalid current price {current_price!r}.")
 
-    hourly = load_bars(conn, symbol, HOUR_INTERVAL_MINUTES, as_of)
-    daily = load_bars(conn, symbol, DAY_INTERVAL_MINUTES, as_of)
+    hourly = _closed_bars(bars_1h, as_of)
+    daily = _closed_bars(bars_1d, as_of)
 
     atr_14 = _atr(daily)
     if atr_14 is None:
@@ -568,6 +613,46 @@ def compute_support_resistance(
         ),
         supports=tuple(supports),
         resistances=tuple(resistances),
+    )
+
+
+def compute_support_resistance(
+    conn: duckdb.DuckDBPyConnection,
+    symbol: str,
+    as_of_utc: datetime | str,
+    *,
+    reference_interval_minutes: int = DEFAULT_REFERENCE_INTERVAL_MINUTES,
+    max_levels: int = 5,
+    max_distance_pct: float = MAX_LEVEL_DISTANCE_PCT,
+) -> SupportResistanceSummary:
+    """Load the causal bar history, then compute the S/R picture."""
+    as_of = ensure_utc(as_of_utc)
+    if symbol not in ASSETS_BY_SYMBOL:
+        raise ValueError(f"Unknown ticker {symbol!r}; not in the HengSeng universe.")
+    hourly = load_bars(conn, symbol, HOUR_INTERVAL_MINUTES, as_of)
+    daily = load_bars(conn, symbol, DAY_INTERVAL_MINUTES, as_of)
+    if reference_interval_minutes == HOUR_INTERVAL_MINUTES:
+        reference = hourly
+    elif reference_interval_minutes == DAY_INTERVAL_MINUTES:
+        reference = daily
+    else:
+        raise ValueError(
+            f"Unsupported reference_interval_minutes {reference_interval_minutes}; "
+            f"expected {HOUR_INTERVAL_MINUTES} or {DAY_INTERVAL_MINUTES}."
+        )
+    if reference.empty:
+        raise ValueError(
+            f"{symbol}: no closed {reference_interval_minutes}m bars at or before "
+            f"{as_of.isoformat()}; cannot determine the current price."
+        )
+    return compute_support_resistance_from_bars(
+        symbol,
+        hourly,
+        daily,
+        as_of,
+        reference_interval_minutes=reference_interval_minutes,
+        max_levels=max_levels,
+        max_distance_pct=max_distance_pct,
     )
 
 

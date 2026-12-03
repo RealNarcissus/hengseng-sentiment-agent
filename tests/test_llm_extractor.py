@@ -2010,3 +2010,44 @@ def test_extractor_rejects_non_positive_max_tokens() -> None:
             model="fake",
             max_tokens=0,
         )
+
+
+def test_frozen_golden_eval_baseline_is_consistent() -> None:
+    """The Slice 3 baseline must stay internally consistent for Slice 5."""
+    path = (
+        Path(__file__).resolve().parents[1]
+        / "src"
+        / "hengseng_agent"
+        / "extraction"
+        / "golden_eval_baseline.json"
+    )
+    payload = json.loads(path.read_text(encoding="utf-8"))
+
+    assert payload["prompt_version"] == "v1"
+    assert payload["dataset"]["items"] == 36
+    assert payload["dataset"]["dev"] + payload["dataset"]["held_out"] == 36
+
+    selected = payload["selected_model"]
+    assert selected["model"] == "gemini-3.5-flash-lite"
+    assert selected["overall"]["parsed"] == 36
+    assert selected["overall"]["schema_parse_rate"] == 1.0
+    assert selected["dev"]["direction_correct"] / selected["dev"]["items"] == pytest.approx(
+        selected["dev"]["direction_accuracy"], abs=1e-3
+    )
+    assert selected["held_out"]["direction_correct"] / selected["held_out"][
+        "items"
+    ] == pytest.approx(selected["held_out"]["direction_accuracy"], abs=1e-3)
+    assert selected["held_out"]["off_topic_correct"] / selected["held_out"][
+        "items"
+    ] == pytest.approx(selected["held_out"]["off_topic_accuracy"], abs=1e-3)
+
+    gate = payload["relevance_gate"]
+    assert gate["retained"] + gate["excluded"] == gate["total_signals"]
+    assert gate["retained"] / gate["total_signals"] == pytest.approx(
+        gate["retained_share"], abs=1e-3
+    )
+    backfill = payload["extraction_backfill"]
+    assert backfill["pass_1"]["extracted"] + backfill["pass_1"]["failed"] == 1217
+    assert backfill["pass_2"]["recovered"] == backfill["pass_1"]["failed"]
+    assert backfill["final"]["extracted"] == 1217
+    assert backfill["final"]["extracted_share"] == 1.0

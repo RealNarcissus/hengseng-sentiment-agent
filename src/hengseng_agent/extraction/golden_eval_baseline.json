@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "slice": "slice3_golden_eval",
+  "captured_on": "2026-12-03",
+  "prompt_version": "v1",
+  "fixture": "tests/fixtures/golden_eval_items.json",
+  "provider": {
+    "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+    "response_format": "strict_json_schema"
+  },
+  "dataset": {
+    "items": 36,
+    "dev": 24,
+    "held_out": 12,
+    "labeling": "24 dev items authored/validated the prompt; 12 held_out items were sampled and labelled only after the prompt was frozen."
+  },
+  "selected_model": {
+    "model": "gemini-3.5-flash-lite",
+    "status": "selected",
+    "overall": {
+      "items": 36,
+      "parsed": 36,
+      "schema_parse_rate": 1.0
+    },
+    "dev": {
+      "items": 24,
+      "parsed": 24,
+      "schema_parse_rate": 1.0,
+      "direction_correct": 23,
+      "direction_accuracy": 0.958,
+      "off_topic_correct": 23,
+      "off_topic_accuracy": 0.958,
+      "price_correct": 12,
+      "price_total": 13,
+      "price_recall": 0.923
+    },
+    "held_out": {
+      "items": 12,
+      "parsed": 12,
+      "schema_parse_rate": 1.0,
+      "direction_correct": 8,
+      "direction_accuracy": 0.667,
+      "off_topic_correct": 7,
+      "off_topic_accuracy": 0.583
+    }
+  },
+  "model_comparison": [
+    {
+      "model": "gemini-3-flash-preview",
+      "status": "compared_not_selected",
+      "metrics": {
+        "overall": {
+          "items": 36,
+          "parsed": 28,
+          "schema_parse_rate": 0.778,
+          "latency_seconds": 291.88,
+          "finish_reasons": {
+            "error": 1,
+            "length": 1,
+            "stop": 3
+          },
+          "prompt_tokens": 11091,
+          "completion_tokens": 2294
+        },
+        "dev": {
+          "items": 24,
+          "parsed": 16,
+          "direction_correct": 15,
+          "direction_accuracy": 0.625
+        },
+        "held_out": {
+          "items": 12,
+          "parsed": 12,
+          "direction_correct": 8,
+          "direction_accuracy": 0.667,
+          "off_topic_correct": 10,
+          "off_topic_accuracy": 0.833
+        }
+      },
+      "note": "Benchmarked against the frozen prompt prior to backfill; hit transient 503/length failures (77.8% parse rate in 291.88s) and achieved the same 8/12 held_out direction accuracy as gemini-3.5-flash-lite."
+    },
+    {
+      "model": "gemini-3.8-flash",
+      "status": "unavailable",
+      "metrics": null,
+      "error": {
+        "http_status": 503,
+        "type": "service_unavailable",
+        "message": "Model endpoint returned 503 Service Unavailable during Slice 3 evaluation; no metrics were produced."
+      }
+    }
+  ],
+  "relevance_gate": {
+    "rule": "relevance_confidence >= 0.5",
+    "rationale": "Stage 3 only aggregates posts the extractor itself marked as ticker-relevant. The gate is a conservative margin above the 0.4 off-topic rejection threshold used by the golden eval, so low-confidence labels cannot add noise to bar/rolling sentiment features.",
+    "total_signals": 1217,
+    "retained": 907,
+    "retained_share": 0.7453,
+    "excluded": 310,
+    "excluded_share": 0.2547
+  },
+  "extraction_backfill": {
+    "counting_unit": "signal_rows (symbol x source item pairs; 1,061 unique source items across 1,217 signal rows; Pass 1 logged 192 failure rows across 177 unique source items)",
+    "pass_1": {
+      "queued": 1217,
+      "extracted": 1025,
+      "failed": 192,
+      "failure_types": {
+        "RateLimitError": 192
+      }
+    },
+    "pass_2": {
+      "queued": 192,
+      "recovered": 192,
+      "failed": 0,
+      "note": "Incremental resume over the 192 rate-limited items recovered every row; no signal was replaced with placeholder data."
+    },
+    "final": {
+      "extracted": 1217,
+      "extracted_share": 1.0
+    },
+    "token_totals": {
+      "prompt_tokens": 329036,
+      "completion_tokens": 130864
+    }
+  }
+}
