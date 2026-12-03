@@ -41,6 +41,8 @@ SCOPE_LABELS: dict[str, str] = {
 METRIC_LABELS: dict[str, str] = {
     "rmse": "RMSE",
     "zero_baseline_rmse": "Zero RMSE",
+    "price_mape_pct": "Price MAPE",
+    "zero_baseline_mape_pct": "Zero MAPE",
     "directional_accuracy": "Dir. acc",
     "spearman_ic": "IC",
     "spearman_pvalue": "IC p",
@@ -165,6 +167,8 @@ def _fmt_percent(value: Any, digits: int = 1) -> str:
 def _fmt_metric(key: str, value: Any) -> str:
     if value is None:
         return "—"
+    if key in ("price_mape_pct", "zero_baseline_mape_pct"):
+        return f"{float(value):.2f}%"
     if key in PERCENT_METRICS:
         return _fmt_percent(value)
     if key in ("spearman_ic", "spearman_pvalue"):
@@ -550,6 +554,8 @@ def _render_forecast_table(asset: dict[str, Any]) -> str:
 
 def _render_asset_card(asset: dict[str, Any]) -> str:
     summary = asset["support_resistance"]
+    social = asset["social_summary"]
+    rank = int(asset["exchange_rank"])
     first_close = asset["bars"][0]["close"]
     change = (
         (asset["last_close"] / first_close - 1.0) * 100.0 if first_close else None
@@ -561,11 +567,23 @@ def _render_asset_card(asset: dict[str, Any]) -> str:
         change_class = "dir-bearish"
     support = summary["nearest_support"]
     resistance = summary["nearest_resistance"]
+    sent_score = social["weighted_sentiment_score"]
+    sent_dir = social["sentiment_direction"]
+    sent_class = {
+        "bullish": "dir-bullish",
+        "bearish": "dir-bearish",
+    }.get(sent_dir, "dir-neutral")
+    sent_text = "—" if sent_score is None else f"{sent_score:+.3f}"
+    followers_text = (
+        f"{social['max_author_followers']:,}"
+        if social["max_author_followers"] is not None
+        else "—"
+    )
     return f"""
 <article class="asset">
   <div class="asset-head">
     <div>
-      <h3>{_esc(asset["symbol"])} <span class="sub">· {_esc(asset["name_en"])}</span></h3>
+      <h3><span class="badge">#{rank}</span> {_esc(asset["symbol"])} <span class="sub">· {_esc(asset["name_en"])}</span></h3>
       <div class="sub">{_esc(asset["name_local"])} · {_esc(asset["exchange"])} ·
         {_esc(asset["currency"])}</div>
     </div>
@@ -573,6 +591,13 @@ def _render_asset_card(asset: dict[str, Any]) -> str:
       <div class="price mono">{_esc(_fmt_price(asset["last_close"]))}</div>
       <div class="sub {change_class}">{_esc(f"{change:+.2f}% / 40h" if change is not None else "—")}</div>
     </div>
+  </div>
+  <div class="srline">
+    <span><span class="k">social</span> <span class="mono">{social["relevant_social_signals"]}/{social["raw_social_posts"]} rel</span></span>
+    <span><span class="k">news</span> <span class="mono">{social["relevant_news_signals"]}</span></span>
+    <span><span class="k">sentiment</span> <span class="mono {sent_class}">{_esc(sent_text)} {_esc(sent_dir)}</span></span>
+    <span><span class="k">B/S/N</span> <span class="mono">{social["bullish_count"]}/{social["bearish_count"]}/{social["neutral_count"]}</span></span>
+    <span><span class="k">causal eng</span> <span class="mono">{social["causal_likes"]:,} likes · {social["causal_views"]:,} views · {followers_text} max fol. · {social["causal_engagement_posts"]}/{social["raw_social_posts"]} scraped≤cutoff</span></span>
   </div>
   {_svg_price_chart(asset)}
   {_render_legend()}
@@ -594,6 +619,140 @@ def _render_asset_card(asset: dict[str, Any]) -> str:
     {_render_citations(asset)}
   </div>
 </article>
+"""
+
+
+def _svg_exchange_leaderboard(exchange_code: str, assets: list[dict[str, Any]]) -> str:
+    if not assets:
+        return ""
+    width = 860.0
+    row_height = 28.0
+    height = row_height * len(assets) + 34.0
+    label_x = 8.0
+    mentions_x = 170.0
+    mentions_w = 240.0
+    sent_mid = 560.0
+    sent_half = 115.0
+    max_mentions = max(
+        (int(asset["social_summary"]["relevant_social_signals"]) for asset in assets),
+        default=0,
+    ) or 1
+    parts = [
+        f'<svg class="chart" viewBox="0 0 {width:.0f} {height:.0f}" '
+        'role="img" xmlns="http://www.w3.org/2000/svg" '
+        f'aria-label="{_esc(exchange_code)} tickers ranked by social mentions and sentiment">',
+        f'<text x="{mentions_x:.1f}" y="14" fill="#64748b" font-size="10" '
+        'font-family="ui-monospace,monospace">SOCIAL MENTIONS (REL / RAW)</text>',
+        f'<text x="{sent_mid:.1f}" y="14" fill="#64748b" font-size="10" '
+        'text-anchor="middle" font-family="ui-monospace,monospace">'
+        'CONSENSUS SENTIMENT (-1 .. +1)</text>',
+        f'<line x1="{sent_mid:.1f}" y1="20" x2="{sent_mid:.1f}" '
+        f'y2="{height - 6:.1f}" stroke="#334155" stroke-width="1" />',
+    ]
+    for index, asset in enumerate(assets):
+        y = 24.0 + index * row_height
+        social = asset["social_summary"]
+        rel_cnt = int(social["relevant_social_signals"])
+        raw_cnt = int(social["raw_social_posts"])
+        score = social["weighted_sentiment_score"]
+        sent_dir = social["sentiment_direction"]
+        colour = {"bullish": "#22c55e", "bearish": "#ef4444"}.get(
+            sent_dir, "#94a3b8"
+        )
+        bar_len = max((rel_cnt / max_mentions) * mentions_w, 2.0 if rel_cnt else 0.0)
+        parts.append(
+            f'<text x="{label_x:.1f}" y="{y + 14:.1f}" fill="#e2e8f0" '
+            f'font-size="11.5" font-family="ui-monospace,monospace">'
+            f'#{int(asset["exchange_rank"])} {_esc(asset["symbol"])}</text>'
+        )
+        parts.append(
+            f'<rect x="{mentions_x:.1f}" y="{y + 3:.1f}" width="{mentions_w:.1f}" '
+            'height="15" fill="#16233d" rx="3" />'
+        )
+        if bar_len > 0:
+            parts.append(
+                f'<rect x="{mentions_x:.1f}" y="{y + 3:.1f}" width="{bar_len:.2f}" '
+                'height="15" fill="#38bdf8" rx="3" />'
+            )
+        parts.append(
+            f'<text x="{mentions_x + mentions_w + 8:.1f}" y="{y + 14:.1f}" '
+            f'fill="#cbd5e1" font-size="10.5" font-family="ui-monospace,monospace">'
+            f'{rel_cnt}/{raw_cnt}</text>'
+        )
+        parts.append(
+            f'<rect x="{sent_mid - sent_half:.1f}" y="{y + 3:.1f}" '
+            f'width="{sent_half * 2:.1f}" height="15" fill="#16233d" rx="3" />'
+        )
+        if score is not None:
+            clamped = max(-1.0, min(1.0, float(score)))
+            mag = max(abs(clamped) * sent_half, 1.5 if clamped != 0 else 0.0)
+            rx = sent_mid if clamped >= 0 else sent_mid - mag
+            if mag > 0:
+                parts.append(
+                    f'<rect x="{rx:.2f}" y="{y + 3:.1f}" width="{mag:.2f}" '
+                    f'height="15" fill="{colour}" rx="2" />'
+                )
+            sent_label = f"{score:+.3f} {sent_dir}"
+        else:
+            sent_label = "— neutral"
+        parts.append(
+            f'<text x="{sent_mid + sent_half + 10:.1f}" y="{y + 14:.1f}" '
+            f'fill="{colour}" font-size="10.5" font-family="ui-monospace,monospace">'
+            f"{_esc(sent_label)}</text>"
+        )
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def _render_exchange_leaderboard(exchange_code: str, assets: list[dict[str, Any]]) -> str:
+    rows: list[str] = []
+    for asset in assets:
+        social = asset["social_summary"]
+        forecast = asset["predictions"]["interaction"]
+        spot = float(forecast["current_price"])
+        pred_next = float(forecast["pred_price_next"])
+        delta = (pred_next / spot - 1.0) * 100.0 if spot else 0.0
+        score = social["weighted_sentiment_score"]
+        sent_dir = social["sentiment_direction"]
+        sent_class = {"bullish": "dir-bullish", "bearish": "dir-bearish"}.get(
+            sent_dir, "dir-neutral"
+        )
+        side = forecast["position_side"]
+        side_class = {"long": "dir-bullish", "short": "dir-bearish"}.get(
+            side, "dir-neutral"
+        )
+        followers = (
+            f"{social['max_author_followers']:,}"
+            if social["max_author_followers"] is not None
+            else "—"
+        )
+        rows.append(
+            "<tr>"
+            f'<td class="mono">#{int(asset["exchange_rank"])}</td>'
+            f'<td class="mono"><b>{_esc(asset["symbol"])}</b></td>'
+            f"<td>{_esc(asset['name_en'])}</td>"
+            f'<td class="num mono">{social["relevant_social_signals"]} / {social["raw_social_posts"]}</td>'
+            f'<td class="num mono">{social["relevant_news_signals"]}</td>'
+            f'<td class="num mono {sent_class}">{"—" if score is None else f"{score:+.3f}"}</td>'
+            f'<td class="{sent_class}">{_esc(sent_dir)} '
+            f'<span class="sub mono">({social["bullish_count"]}/{social["bearish_count"]}/{social["neutral_count"]})</span></td>'
+            f'<td class="mono">{social["causal_likes"]:,}L · {social["causal_views"]:,}V · {followers}F</td>'
+            f'<td class="num mono">{_esc(_fmt_price(spot))} → {_esc(_fmt_price(pred_next))} '
+            f'<span class="{side_class}">({delta:+.2f}%)</span></td>'
+            f'<td class="{side_class}">{_esc(side)} {forecast["position_size"]:.2f}</td>'
+            "</tr>"
+        )
+    return f"""
+<div class="card">
+  <h2>{_esc(exchange_code)} sentiment &amp; social leaderboard</h2>
+  <p class="sub">Sorted per exchange by relevant social mentions (descending), weighted sentiment strength and direction. Mentions &amp; weighted sentiment use archival publication time (<span class="mono">published_at ≤ as_of_close_utc</span>; live LLM backfill ran 11:41–11:46Z). Mutable engagement counts only rows with <span class="mono">scraped_at ≤ as_of_close_utc</span>; multi-ticker Telegram alerts count per matched ticker and Naver omits follower counts.</p>
+  {_svg_exchange_leaderboard(exchange_code, assets)}
+  <div class="scroll" style="margin-top:12px"><table class="tbl"><thead><tr>
+    <th>Rank</th><th>Ticker</th><th>Asset</th><th>Social (rel/raw)</th>
+    <th>News</th><th>Weighted sent.</th><th>Direction (B/S/N)</th>
+    <th>Causal eng.</th><th>Spot → P̂ n+1 (Δ)</th><th>Model Pos</th>
+  </tr></thead><tbody>{''.join(rows)}</tbody></table></div>
+</div>
 """
 
 
@@ -1016,12 +1175,14 @@ def render_html_report(payload: dict[str, Any]) -> str:
   <section class="panel" id="panel-hkex">
     <p class="sub">Hong Kong Exchanges · {_esc(payload["universe"]["currency_by_exchange"]["HKEX"])} ·
       Asia/Hong_Kong local timestamps on evidence. S/R levels are causal at each ticker's cutoff.</p>
+    {_render_exchange_leaderboard("HKEX", hkex)}
     <div class="grid">{_render_asset_grid(hkex)}</div>
   </section>
 
   <section class="panel" id="panel-krx">
     <p class="sub">Korea Exchange · {_esc(payload["universe"]["currency_by_exchange"]["KRX"])} ·
       Asia/Seoul local timestamps on evidence. S/R levels are causal at each ticker's cutoff.</p>
+    {_render_exchange_leaderboard("KRX", krx)}
     <div class="grid">{_render_asset_grid(krx)}</div>
   </section>
 
@@ -1040,7 +1201,10 @@ def render_html_report(payload: dict[str, Any]) -> str:
   Self-contained offline artifact: no external CSS, JavaScript, fonts or CDN requests.
   Prices and returns are model output, not investment advice. All evidence rows satisfy
   <span class="mono">relevance_confidence ≥ 0.5</span> and
-  <span class="mono">published_at ≤ as_of_close_utc</span>; unsafe URL schemes are dropped.
+  <span class="mono">published_at ≤ as_of_close_utc</span> (live LLM backfill ran
+  11:41–11:46Z); unsafe URL schemes are dropped. Mutable engagement counters use
+  <span class="mono">scraped_at ≤ as_of_close_utc</span>; multi-ticker Telegram broadcasts
+  count per matched ticker and Naver omits follower counts.
 </div>
 </div>
 </body>

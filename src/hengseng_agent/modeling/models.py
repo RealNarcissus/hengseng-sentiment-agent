@@ -276,6 +276,8 @@ def _metric_block(rows: pd.DataFrame, *, cost_bps: float) -> dict[str, float | N
             "mae": None,
             "zero_baseline_rmse": None,
             "zero_baseline_mae": None,
+            "price_mape_pct": None,
+            "zero_baseline_mape_pct": None,
             "directional_accuracy": None,
             "spearman_ic": None,
             "spearman_pvalue": None,
@@ -343,6 +345,8 @@ def _metric_block(rows: pd.DataFrame, *, cost_bps: float) -> dict[str, float | N
         spearman_ic, spearman_pvalue = None, None
 
     gross_series = _aggregate_by_time(ordered, gross)
+    price_mape_pct = float(np.mean(np.abs(np.expm1(prediction - target))) * 100.0)
+    zero_baseline_mape_pct = float(np.mean(np.abs(np.expm1(-target))) * 100.0)
     return {
         "n_rows": int(len(rows)),
         "n_timestamps": int(aggregate.size),
@@ -351,6 +355,8 @@ def _metric_block(rows: pd.DataFrame, *, cost_bps: float) -> dict[str, float | N
         "mae": _finite(float(np.mean(np.abs(residual)))),
         "zero_baseline_rmse": _finite(zero_rmse),
         "zero_baseline_mae": _finite(float(np.mean(np.abs(target)))),
+        "price_mape_pct": _finite(price_mape_pct),
+        "zero_baseline_mape_pct": _finite(zero_baseline_mape_pct),
         "directional_accuracy": directional,
         "spearman_ic": spearman_ic,
         "spearman_pvalue": spearman_pvalue,

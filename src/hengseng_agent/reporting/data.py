@@ -24,7 +24,11 @@ import duckdb
 
 from ..analytics.support_resistance import compute_support_resistance
 from ..config import PROJECT_ROOT
-from ..modeling.features import FEATURE_STAGES, MIN_RELEVANCE_CONFIDENCE
+from ..modeling.features import (
+    FEATURE_STAGES,
+    MIN_RELEVANCE_CONFIDENCE,
+    SENTIMENT_SOFT_CONVICTION,
+)
 from ..time_utils import ensure_utc, utc_now
 from ..universe import ASSETS, ASSETS_BY_SYMBOL, get_exchange
 
@@ -37,10 +41,14 @@ MAX_CITATIONS_PER_ASSET = 5
 CITATION_RECENCY_HALF_LIFE_HOURS = 72.0
 CROWD_LEVEL_VIEW_PCT = 0.10
 HOURS_PER_TRADING_DAY = 6.0
+AGGREGATE_NEUTRAL_BAND = 0.05
+SOCIAL_SOURCES: tuple[str, ...] = ("lihkg", "naver", "telegram")
 
 METRIC_KEYS: tuple[str, ...] = (
     "rmse",
     "zero_baseline_rmse",
+    "price_mape_pct",
+    "zero_baseline_mape_pct",
     "directional_accuracy",
     "spearman_ic",
     "spearman_pvalue",
@@ -507,6 +515,121 @@ def _crowd_marker(citations: list[dict[str, Any]], current_price: float) -> floa
     return min(candidates, key=lambda price: abs(price - current_price))
 
 
+def _load_social_summary(
+    conn: duckdb.DuckDBPyConnection,
+    symbol: str,
+    as_of_utc: datetime,
+    *,
+    prompt_version: str,
+) -> dict[str, Any]:
+    """Per-ticker causal mention volume, consensus sentiment and engagement."""
+    raw_social_posts = int(
+        conn.execute(
+            "SELECT count(*) FROM raw_posts WHERE symbol = ? AND published_at <= ?",
+            [symbol, as_of_utc],
+        ).fetchone()[0]
+    )
+    eng_posts, likes, reposts, views, max_followers = conn.execute(
+        """
+        SELECT count(*),
+               coalesce(sum(likes), 0),
+               coalesce(sum(reposts), 0),
+               coalesce(sum(views), 0),
+               max(author_followers)
+        FROM raw_posts
+        WHERE symbol = ?
+          AND published_at <= ?
+          AND scraped_at <= ?
+        """,
+        [symbol, as_of_utc, as_of_utc],
+    ).fetchone()
+
+    sig_rows = conn.execute(
+        """
+        SELECT source, sentiment_score, direction, conviction, relevance_confidence
+        FROM extracted_signals
+        WHERE symbol = ?
+          AND prompt_version = ?
+          AND published_at <= ?
+        """,
+        [symbol, prompt_version, as_of_utc],
+    ).fetchall()
+
+    total_social_signals = 0
+    relevant_social_signals = 0
+    relevant_news_signals = 0
+    bullish_count = 0
+    bearish_count = 0
+    neutral_count = 0
+    weight_sum = 0.0
+    weighted_sum = 0.0
+    for source, sentiment_score, direction, conviction, relevance in sig_rows:
+        src = str(source)
+        is_social = src in SOCIAL_SOURCES
+        if is_social:
+            total_social_signals += 1
+        rel = _finite_float(relevance, f"{symbol} relevance_confidence")
+        if rel < MIN_RELEVANCE_CONFIDENCE:
+            continue
+        if is_social:
+            relevant_social_signals += 1
+        elif src == "exa":
+            relevant_news_signals += 1
+        dir_str = str(direction)
+        if dir_str == "bullish":
+            bullish_count += 1
+        elif dir_str == "bearish":
+            bearish_count += 1
+        else:
+            neutral_count += 1
+        conv = _finite_float(conviction, f"{symbol} conviction")
+        sent = _finite_float(sentiment_score, f"{symbol} sentiment_score")
+        weight = max(conv, SENTIMENT_SOFT_CONVICTION) * rel
+        weight_sum += weight
+        weighted_sum += weight * sent
+
+    weighted_sentiment = (weighted_sum / weight_sum) if weight_sum > 0 else None
+    if weighted_sentiment is None:
+        sentiment_direction = "neutral"
+    elif weighted_sentiment > AGGREGATE_NEUTRAL_BAND:
+        sentiment_direction = "bullish"
+    elif weighted_sentiment < -AGGREGATE_NEUTRAL_BAND:
+        sentiment_direction = "bearish"
+    else:
+        sentiment_direction = "neutral"
+
+    return {
+        "raw_social_posts": raw_social_posts,
+        "total_social_signals": total_social_signals,
+        "relevant_social_signals": relevant_social_signals,
+        "relevant_news_signals": relevant_news_signals,
+        "total_relevant_mentions": relevant_social_signals + relevant_news_signals,
+        "bullish_count": bullish_count,
+        "bearish_count": bearish_count,
+        "neutral_count": neutral_count,
+        "weighted_sentiment_score": weighted_sentiment,
+        "sentiment_direction": sentiment_direction,
+        "causal_engagement_posts": int(eng_posts),
+        "causal_likes": int(likes),
+        "causal_reposts": int(reposts),
+        "causal_views": int(views),
+        "max_author_followers": None if max_followers is None else int(max_followers),
+    }
+
+
+def _asset_sort_key(asset: dict[str, Any]) -> tuple[int, float, float, str]:
+    social = asset["social_summary"]
+    score = social["weighted_sentiment_score"]
+    magnitude = abs(score) if score is not None else 0.0
+    signed = score if score is not None else 0.0
+    return (
+        -int(social["relevant_social_signals"]),
+        -magnitude,
+        -signed,
+        str(asset["symbol"]),
+    )
+
+
 def _ablation_summary(document: dict[str, Any], asset_count: int) -> dict[str, Any]:
     regimes: dict[str, dict[str, Any]] = {}
     for regime, stages in document["regimes"].items():
@@ -702,6 +825,12 @@ def build_report_payload(
             as_of_close,
             prompt_version=str(golden["prompt_version"]),
         )
+        social_summary = _load_social_summary(
+            conn,
+            symbol,
+            as_of_close,
+            prompt_version=str(golden["prompt_version"]),
+        )
 
         stage_payloads: dict[str, Any] = {}
         for stage in FEATURE_STAGES:
@@ -794,8 +923,20 @@ def build_report_payload(
                 "predictions": stage_payloads,
                 "citations": citations,
                 "crowd_price_level": _crowd_marker(citations, last_close),
+                "social_summary": social_summary,
             }
         )
+
+    sorted_assets: list[dict[str, Any]] = []
+    for code in EXCHANGE_ORDER:
+        group = sorted(
+            (asset for asset in assets if asset["exchange"] == code),
+            key=_asset_sort_key,
+        )
+        for rank, item in enumerate(group, start=1):
+            item["exchange_rank"] = rank
+        sorted_assets.extend(group)
+    assets = sorted_assets
 
     by_exchange = {
         code: [asset["symbol"] for asset in assets if asset["exchange"] == code]

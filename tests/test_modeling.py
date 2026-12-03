@@ -17,6 +17,7 @@ from hengseng_agent.ingestion.market import bar_span_local
 from hengseng_agent.modeling.features import FEATURE_COLUMNS, FEATURE_STAGES
 from hengseng_agent.modeling.models import (
     MIN_TRAIN_ROWS,
+    _metric_block,
     evaluate_stage,
     make_walk_forward_folds,
     predict_stage,
@@ -125,6 +126,8 @@ def test_evaluation_reports_every_documented_metric() -> None:
         "rmse",
         "mae",
         "zero_baseline_rmse",
+        "price_mape_pct",
+        "zero_baseline_mape_pct",
         "directional_accuracy",
         "spearman_ic",
         "spearman_pvalue",
@@ -140,6 +143,8 @@ def test_evaluation_reports_every_documented_metric() -> None:
     pooled = evaluation.metrics["pooled"]
     assert pooled["n_rows"] > 0
     assert pooled["zero_baseline_rmse"] > 0
+    assert pooled["price_mape_pct"] > 0
+    assert pooled["zero_baseline_mape_pct"] > 0
     assert evaluation.feature_importances
     assert pytest.approx(sum(evaluation.feature_importances.values())) == 1.0
     assert evaluation.model is not None
@@ -627,3 +632,42 @@ def test_pipeline_rejects_stale_bars_when_target_already_opened(tmp_path: Path) 
         assert count == 0
     finally:
         conn.close()
+
+
+def test_metric_block_computes_exact_price_mape() -> None:
+    empty = _metric_block(
+        pd.DataFrame(columns=["symbol", "as_of_close_utc", "target_log_return", "prediction"]),
+        cost_bps=10.0,
+    )
+    assert empty["price_mape_pct"] is None
+    assert empty["zero_baseline_mape_pct"] is None
+
+    spot = np.array([100.0, 200.0, 50.0])
+    target_log_ret = np.array([math.log(1.10), math.log(0.80), math.log(1.05)])
+    pred_log_ret = np.array([math.log(1.05), math.log(0.90), math.log(1.00)])
+    rows = pd.DataFrame(
+        {
+            "symbol": ["0700.HK", "0700.HK", "005930.KS"],
+            "as_of_close_utc": [
+                datetime(2026, 12, 1, 2, 30, tzinfo=UTC),
+                datetime(2026, 12, 2, 3, 30, tzinfo=UTC),
+                datetime(2026, 12, 3, 4, 0, tzinfo=UTC),
+            ],
+            "target_log_return": target_log_ret,
+            "prediction": pred_log_ret,
+        }
+    )
+    metrics = _metric_block(rows, cost_bps=10.0)
+
+    p_actual = spot * np.exp(target_log_ret)
+    p_pred = spot * np.exp(pred_log_ret)
+    expected_mape = float(np.mean(np.abs(p_pred - p_actual) / p_actual) * 100.0)
+    expected_zero_mape = float(np.mean(np.abs(spot - p_actual) / p_actual) * 100.0)
+    assert metrics["price_mape_pct"] == pytest.approx(
+        float(np.mean(np.abs(np.expm1(pred_log_ret - target_log_ret))) * 100.0), rel=1e-12
+    )
+    assert metrics["price_mape_pct"] == pytest.approx(expected_mape, rel=1e-12)
+    assert metrics["zero_baseline_mape_pct"] == pytest.approx(
+        float(np.mean(np.abs(np.expm1(-target_log_ret))) * 100.0), rel=1e-12
+    )
+    assert metrics["zero_baseline_mape_pct"] == pytest.approx(expected_zero_mape, rel=1e-12)

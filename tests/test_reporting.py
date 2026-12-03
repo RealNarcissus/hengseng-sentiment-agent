@@ -162,6 +162,10 @@ def _insert_post(
     is_sarcastic: bool = False,
     crowd_price_level: float | None = None,
     source: str = "lihkg",
+    scraped_at: datetime | None = None,
+    likes: int | None = None,
+    views: int | None = None,
+    author_followers: int | None = None,
 ) -> None:
     upsert_rows(
         conn,
@@ -175,9 +179,12 @@ def _insert_post(
                 "title": title,
                 "text": evidence,
                 "author": "tester",
+                "author_followers": author_followers,
                 "url": url,
                 "published_at": published_at,
-                "scraped_at": published_at + timedelta(minutes=1),
+                "scraped_at": scraped_at if scraped_at is not None else published_at + timedelta(minutes=1),
+                "likes": likes,
+                "views": views,
                 "language": "en",
             }
         ],
@@ -281,6 +288,8 @@ def _scope_metrics(n_rows: int, shift: float = 0.0) -> dict[str, float | None]:
         "mae": 0.0091,
         "zero_baseline_rmse": 0.0132,
         "zero_baseline_mae": 0.0088,
+        "price_mape_pct": 1.05 + shift,
+        "zero_baseline_mape_pct": 0.99,
         "directional_accuracy": 0.45 + shift,
         "spearman_ic": -0.13 + shift,
         "spearman_pvalue": 0.02,
@@ -541,7 +550,8 @@ def test_end_to_end_report_and_cli(
     assert "HKEX (5)" in html and "KRX (5)" in html
     assert "4-Stage Ablation" in html
     assert "Telemetry &amp; Verification" in html
-    assert html.count("<svg") == 11
+    assert html.count("<svg") == 13
+    assert "Price MAPE" in html
     assert "<script" not in html
     assert "gemini-3.5-flash-lite" in html
     assert "gemini-3-flash-preview" in html
@@ -827,3 +837,117 @@ def test_header_distinguishes_exchange_cutoffs_and_svg_edge_cases(env) -> None:
     assert match is not None
     cy = float(match.group(1))
     assert 0.0 <= cy <= 300.0
+
+
+def test_per_exchange_sorting_by_mentions_sentiment_and_causal_engagement(env) -> None:
+    conn, ablation_path = env
+    hk_top = next(item for item in ASSETS if item.symbol == "9988.HK")
+    hk_mid = next(item for item in ASSETS if item.symbol == "1810.HK")
+    kr_top = next(item for item in ASSETS if item.symbol == "373220.KS")
+
+    for index in range(3):
+        _insert_post(
+            conn,
+            hk_top,
+            post_id=f"hk-top-{index}",
+            title=f"BABA mention {index}",
+            published_at=AS_OF - timedelta(hours=4 - index),
+            sentiment_score=0.5,
+            direction="bullish",
+            likes=10,
+            views=100,
+            author_followers=5000,
+        )
+    # Post-cutoff scraped engagement on 1810.HK must be masked out causally,
+    # even though the post's sentiment counts (published_at <= AS_OF).
+    _insert_post(
+        conn,
+        hk_mid,
+        post_id="hk-mid-0",
+        title="Xiaomi bearish post scraped after close",
+        published_at=AS_OF - timedelta(hours=2),
+        scraped_at=AS_OF + timedelta(minutes=15),
+        sentiment_score=-0.7,
+        direction="bearish",
+        likes=9999,
+        views=88888,
+        author_followers=777777,
+    )
+    _insert_post(
+        conn,
+        kr_top,
+        post_id="kr-top-0",
+        title="LGES bullish post",
+        published_at=AS_OF - timedelta(hours=1),
+        sentiment_score=0.6,
+        direction="bullish",
+        source="naver",
+        likes=42,
+        views=320,
+    )
+
+    payload = _payload(conn, ablation_path)
+    assert payload["universe"]["by_exchange"]["HKEX"][:2] == ["9988.HK", "1810.HK"]
+    assert payload["universe"]["by_exchange"]["KRX"][0] == "373220.KS"
+
+    baba = _asset(payload, "9988.HK")
+    assert baba["exchange_rank"] == 1
+    assert baba["social_summary"]["relevant_social_signals"] == 3
+    assert baba["social_summary"]["sentiment_direction"] == "bullish"
+    assert baba["social_summary"]["causal_likes"] == 30
+    assert baba["social_summary"]["causal_views"] == 300
+    assert baba["social_summary"]["max_author_followers"] == 5000
+
+    xiaomi = _asset(payload, "1810.HK")
+    assert xiaomi["exchange_rank"] == 2
+    assert xiaomi["social_summary"]["relevant_social_signals"] == 1
+    assert xiaomi["social_summary"]["sentiment_direction"] == "bearish"
+    assert xiaomi["social_summary"]["causal_engagement_posts"] == 0
+    assert xiaomi["social_summary"]["causal_likes"] == 0
+    assert xiaomi["social_summary"]["causal_views"] == 0
+    assert xiaomi["social_summary"]["max_author_followers"] is None
+
+    tencent = _asset(payload, "0700.HK")
+    assert tencent["social_summary"]["weighted_sentiment_score"] is None
+    assert tencent["social_summary"]["sentiment_direction"] == "neutral"
+
+    rendered = render_html_report(payload)
+    assert rendered.index("#1 9988.HK") < rendered.index("#2 1810.HK")
+    assert "9,999" not in rendered
+    assert "88,888" not in rendered
+    assert "0/1 scraped≤cutoff" in rendered
+    assert "3/3 scraped≤cutoff" in rendered
+    assert "published_at ≤ as_of_close_utc" in rendered
+    assert "scraped_at ≤ as_of_close_utc" in rendered
+
+
+def test_per_exchange_sort_tie_breaks(env) -> None:
+    conn, ablation_path = env
+    assets_by_sym = {item.symbol: item for item in ASSETS}
+    specs = [
+        ("0700.HK", 0.8, "bullish"),
+        ("1810.HK", -0.8, "bearish"),
+        ("9988.HK", 0.3, "bullish"),
+        ("3690.HK", 0.1, "bullish"),
+        ("0981.HK", 0.1, "bullish"),
+    ]
+    for sym, score, direction in specs:
+        for idx in range(2):
+            _insert_post(
+                conn,
+                assets_by_sym[sym],
+                post_id=f"tie-{sym}-{idx}",
+                title=f"{sym} post {idx}",
+                published_at=AS_OF - timedelta(hours=idx + 1),
+                sentiment_score=score,
+                direction=direction,
+            )
+
+    payload = _payload(conn, ablation_path)
+    assert payload["universe"]["by_exchange"]["HKEX"] == [
+        "0700.HK",
+        "1810.HK",
+        "9988.HK",
+        "0981.HK",
+        "3690.HK",
+    ]
