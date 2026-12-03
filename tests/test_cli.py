@@ -579,3 +579,62 @@ def test_verify_predictions_prints_the_reconciled_count(
 
     assert code == 0
     assert "[verify] verified=3 prediction(s)" in capsys.readouterr().out
+
+
+def test_render_report_defaults_and_prints_summary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from hengseng_agent.reporting import ReportResult
+
+    parser = cli.build_parser()
+    defaults = parser.parse_args(["render-report"])
+    assert defaults.ablation_report == str(DEFAULT_REPORT_PATH)
+    assert defaults.model_version == "v1"
+    assert defaults.output.endswith("hengseng_report.html")
+
+    db_path = tmp_path / "render.duckdb"
+    init_db(db_path).close()
+    output = tmp_path / "report.html"
+    captured: dict[str, object] = {}
+
+    def fake_generate(conn, **kwargs):
+        captured.update(kwargs)
+        Path(kwargs["output_path"]).write_text("<!DOCTYPE html>", encoding="utf-8")
+        return ReportResult(
+            path=Path(kwargs["output_path"]),
+            assets=10,
+            predictions=40,
+            verified=2,
+            citations=17,
+            payload={},
+        )
+
+    monkeypatch.setattr(cli, "generate_report", fake_generate)
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    get_settings.cache_clear()
+    try:
+        code = cli.main(
+            [
+                "render-report",
+                "--ablation-report",
+                str(tmp_path / "ablation.json"),
+                "--output",
+                str(output),
+                "--model-version",
+                "v2",
+            ]
+        )
+    finally:
+        get_settings.cache_clear()
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert captured["ablation_report_path"] == str(tmp_path / "ablation.json")
+    assert captured["output_path"] == str(output)
+    assert captured["model_version"] == "v2"
+    assert (
+        f"[report] path={output} assets=10 predictions=40 verified=2 citations=17"
+        in out
+    )

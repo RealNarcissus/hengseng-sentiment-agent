@@ -10,6 +10,7 @@ Usage::
     python -m hengseng_agent.cli ingest-all
     python -m hengseng_agent.cli train-predict [--as-of ...] [--output PATH]
     python -m hengseng_agent.cli verify-predictions
+    python -m hengseng_agent.cli render-report [--ablation-report PATH] [--output PATH]
 
 Every command opens ``Settings.db_path`` through :func:`init_db`, so the schema
 is created on a fresh checkout before the first write.
@@ -54,6 +55,7 @@ from .modeling.pipeline import (
     run_training_and_predictions,
     verify_prediction_ledger,
 )
+from .reporting import DEFAULT_HTML_REPORT_PATH, generate_report
 from .storage.db import init_db
 from .time_utils import ensure_utc, utc_now
 from .universe import ASSETS
@@ -431,6 +433,33 @@ def build_parser() -> argparse.ArgumentParser:
         "verify-predictions",
         help="Reconcile unverified prediction_ledger rows against realized 1h bars.",
     )
+
+    render = subparsers.add_parser(
+        "render-report",
+        help=(
+            "Render the standalone interactive HTML report from the ablation "
+            "JSON, live DuckDB tables and the golden-eval baseline."
+        ),
+    )
+    render.add_argument(
+        "--ablation-report",
+        dest="ablation_report",
+        metavar="PATH",
+        default=str(DEFAULT_REPORT_PATH),
+        help=f"Slice 4 ablation JSON (default: {DEFAULT_REPORT_PATH}).",
+    )
+    render.add_argument(
+        "--output",
+        dest="output",
+        metavar="PATH",
+        default=str(DEFAULT_HTML_REPORT_PATH),
+        help=f"HTML output path (default: {DEFAULT_HTML_REPORT_PATH}).",
+    )
+    render.add_argument(
+        "--model-version",
+        default="v1",
+        help="prediction_ledger model_version to render (default: v1).",
+    )
     return parser
 
 
@@ -529,6 +558,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "verify-predictions":
             verified = verify_prediction_ledger(conn)
             print(f"[verify] verified={verified} prediction(s)")
+        if args.command == "render-report":
+            result = generate_report(
+                conn,
+                ablation_report_path=args.ablation_report,
+                output_path=args.output,
+                model_version=args.model_version,
+            )
+            print(
+                f"[report] path={result.path} assets={result.assets} "
+                f"predictions={result.predictions} verified={result.verified} "
+                f"citations={result.citations}"
+            )
     finally:
         conn.close()
     return exit_code
