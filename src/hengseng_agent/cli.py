@@ -39,12 +39,32 @@ from .ingestion.market import (
 )
 from .storage.db import init_db
 from .time_utils import ensure_utc, utc_now
+from .universe import ASSETS
 
 SOCIAL_SOURCES: tuple[str, ...] = ("lihkg", "naver", "telegram")
 
 
-def _as_of(value: str | None) -> datetime:
-    return ensure_utc(value) if value is not None else utc_now()
+def _utc_timestamp(value: str) -> datetime:
+    """``argparse`` type for ``--as-of``: an ISO-8601 instant with an offset.
+
+    Validating here rather than after parsing means a typo exits with argparse's
+    usual usage message and status 2 *before* the database is opened or a network
+    actor is paid for.
+    """
+    try:
+        return ensure_utc(value)
+    except (TypeError, ValueError) as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _universe_symbol(value: str) -> str:
+    """``argparse`` type for ``--symbol``: must be a tracked ticker."""
+    if value not in {asset.symbol for asset in ASSETS}:
+        known = ", ".join(asset.symbol for asset in ASSETS)
+        raise argparse.ArgumentTypeError(
+            f"unknown ticker {value!r}; not in the HengSeng universe ({known})"
+        )
+    return value
 
 
 def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
@@ -53,20 +73,33 @@ def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
         action="append",
         dest="symbols",
         metavar="TICKER",
+        type=_universe_symbol,
         help="Limit to one ticker; repeat for several (default: the full universe).",
     )
     parser.add_argument(
         "--as-of",
         dest="as_of",
         metavar="ISO8601",
+        type=_utc_timestamp,
         help="Causal cutoff with an explicit UTC offset, e.g. 2026-12-02T08:10:00Z.",
     )
+
+
+def _positive_int(value: str) -> int:
+    """``argparse`` type for positive integer flags like ``--lookback-days``."""
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid int value: {value!r}") from exc
+    if parsed <= 0:
+        raise argparse.ArgumentTypeError(f"must be a positive integer, got {parsed}")
+    return parsed
 
 
 def _add_lookback_argument(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--lookback-days",
-        type=int,
+        type=_positive_int,
         default=DEFAULT_LOOKBACK_DAYS,
         metavar="N",
         help=f"Social/news window in whole days (default: {DEFAULT_LOOKBACK_DAYS}).",
@@ -142,6 +175,7 @@ def _print_news(report: NewsIngestReport) -> None:
         f"[news] exa: items={report.items_seen} rows={report.rows_written} "
         f"missing_published_time={report.skipped_missing_timestamp} "
         f"date_only={report.skipped_date_only} "
+        f"no_ticker={report.skipped_no_ticker} "
         f"out_of_window={report.skipped_out_of_window} "
         f"invalid={report.skipped_invalid}"
     )
@@ -276,7 +310,9 @@ def _run_sr(args: argparse.Namespace, conn, as_of: datetime, symbols) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    as_of = _as_of(args.as_of)
+    # ``--as-of`` is already a UTC datetime and ``--symbol`` is already a known
+    # ticker: argparse rejected anything else before this point.
+    as_of = args.as_of or utc_now()
     symbols = tuple(args.symbols) if args.symbols else None
     settings = get_settings()
     conn = init_db(settings.db_path)

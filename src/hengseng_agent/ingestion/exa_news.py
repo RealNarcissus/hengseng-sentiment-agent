@@ -5,11 +5,19 @@ sometimes missing and sometimes a bare calendar date (``2026-12-01``). A missing
 timezone means the publication instant is genuinely unknown, and guessing
 ``00:00:00Z`` would let an article that was published at 23:00 local time leak
 into a bar that had already closed. Such results are skipped, logged, and counted
-in :class:`NewsBatch` instead of being repaired.
+in :class:`NewsBatch` instead of being repaired. The same rule applies to the
+several spellings Exa uses for that placeholder -- ``2026-12-01 00:00:00Z``,
+``2026-12-01T00:00Z``, ``2026-12-01T00:00:00-00:00`` and
+``2026-12-01T00:00:00+0000`` all mean "midnight UTC, clock time unknown", so the
+check runs on the parsed offset rather than on the string shape.
 
-Rows are attributed to the searched ticker **plus** any other universe ticker the
-headline/body names, matching the ``news_articles`` primary key
-``(article_id, symbol)``.
+Rows are attributed **only** by the text: every universe ticker named in the
+headline/body gets its own row, matching the ``news_articles`` primary key
+``(article_id, symbol)``. The searched ticker is *not* credited automatically --
+a query for Samsung Electronics happily returns a "Samsung SDI raises battery
+output" article, and attributing that to ``005930.KS`` puts an unrelated story
+into the sentiment average. A result naming no universe ticker is skipped and
+counted as ``skipped_no_ticker``.
 """
 
 from __future__ import annotations
@@ -21,7 +29,7 @@ from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlsplit, urlunsplit
 
 import duckdb
 
@@ -50,15 +58,10 @@ MAX_TEXT_CHARACTERS = 2500
 
 _DATE_ONLY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
-#: Exa normalizes pages that only expose a calendar date to exact midnight UTC.
-#: Measured on the live API (2026-12-02): one of five results for a 0700.HK query
-#: came back as ``2026-12-01T00:00:00.000Z``. That instant is fabricated -- the
-#: article could have appeared at any time that day -- so it is rejected exactly
-#: like a date-only string. A real local midnight (``+09:00``) is left alone,
-#: because the offset makes the instant genuine.
-_MIDNIGHT_UTC = re.compile(
-    r"^\d{4}-\d{2}-\d{2}T00:00:00(?:\.0+)?(?:Z|\+00:00)$", re.IGNORECASE
-)
+#: Query parameters that only identify a campaign or a click, never the article.
+#: They are stripped before hashing the URL so the same story reached through a
+#: newsletter and through search collapses onto one ``article_id``.
+_TRACKING_PARAMETERS = frozenset({"fbclid", "gclid", "mc_cid", "mc_eid"})
 
 _UNIVERSE_ORDER = {asset.symbol: index for index, asset in enumerate(ASSETS)}
 
@@ -72,6 +75,7 @@ class NewsBatch:
     skipped_missing_timestamp: int
     skipped_date_only: int
     skipped_out_of_window: int
+    skipped_no_ticker: int
     skipped_invalid: int
 
 
@@ -84,6 +88,7 @@ class NewsIngestReport:
     skipped_missing_timestamp: int
     skipped_date_only: int
     skipped_out_of_window: int
+    skipped_no_ticker: int
     skipped_invalid: int
     by_symbol: Mapping[str, int] = field(default_factory=dict)
 
@@ -103,6 +108,14 @@ def _parse_published_date(value: Any, *, url: str) -> tuple[datetime | None, str
     ``reason`` distinguishes a missing date from a date-only/midnight placeholder
     so the caller can report both counts separately instead of lumping them into
     one "skipped" bucket.
+
+    The midnight check is *offset-aware*: Exa writes the "calendar date only"
+    placeholder as midnight **UTC**, and does so in whichever ISO-8601 spelling
+    the source used (``00:00:00.000Z``, ``00:00Z``, ``00:00:00-00:00``,
+    ``00:00:00+0000``). Matching the string shape missed most of those, so the
+    original offset is parsed first and the rejection is driven by
+    ``utcoffset() == 0`` plus a zero clock time. A genuine local midnight
+    (``2026-12-02T00:00:00+09:00`` -> 15:00Z) keeps its real offset and is kept.
     """
     if value is None:
         LOGGER.warning("exa: skipping %s because published_date is missing.", url)
@@ -124,17 +137,13 @@ def _parse_published_date(value: Any, *, url: str) -> tuple[datetime | None, str
             value,
         )
         return None, "date_only"
-    if _MIDNIGHT_UTC.match(raw):
-        LOGGER.warning(
-            "exa: skipping %s because published_date %r is exact midnight UTC, "
-            "which Exa uses for pages that only expose a calendar date; the real "
-            "publication instant is unknown.",
-            url,
-            value,
-        )
-        return None, "date_only"
     try:
-        return ensure_utc(raw), "ok"
+        # ``fromisoformat`` needs the explicit offset form; ``ensure_utc`` then
+        # does the conversion. The pre-conversion value keeps the *original*
+        # offset, which is what tells a UTC placeholder from a local midnight.
+        normalized = f"{raw[:-1]}+00:00" if raw.endswith(("Z", "z")) else raw
+        original = datetime.fromisoformat(normalized)
+        instant = ensure_utc(raw)
     except (TypeError, ValueError) as exc:
         LOGGER.warning(
             "exa: skipping %s because published_date %r has no usable UTC offset (%s).",
@@ -143,6 +152,26 @@ def _parse_published_date(value: Any, *, url: str) -> tuple[datetime | None, str
             exc,
         )
         return None, "invalid"
+    if original.tzinfo is None or original.utcoffset() is None:
+        LOGGER.warning(
+            "exa: skipping %s because published_date %r has no UTC offset.", url, value
+        )
+        return None, "invalid"
+    if original.utcoffset() == timedelta(0) and (
+        instant.hour,
+        instant.minute,
+        instant.second,
+        instant.microsecond,
+    ) == (0, 0, 0, 0):
+        LOGGER.warning(
+            "exa: skipping %s because published_date %r is exact midnight UTC, "
+            "which Exa uses for pages that only expose a calendar date; the real "
+            "publication instant is unknown.",
+            url,
+            value,
+        )
+        return None, "date_only"
+    return instant, "ok"
 
 
 def _text(value: Any) -> str | None:
@@ -155,6 +184,29 @@ def _score(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return float(value)
+
+
+def _canonical_url(url: str) -> str:
+    """Strip campaign/click parameters so one article hashes to one id.
+
+    The stored ``url`` column keeps the original string -- that is the evidence
+    a human follows. Only the hash input is canonicalized, so the same story
+    reached through ``?utm_source=newsletter`` and through a plain link collapses
+    onto a single ``article_id`` instead of being written twice.
+    """
+    parts = urlsplit(url)
+    if not parts.query:
+        return url
+    pairs = parse_qsl(parts.query, keep_blank_values=True)
+    kept = [(name, value) for name, value in pairs if not _is_tracking_parameter(name)]
+    if len(kept) == len(pairs):
+        return url
+    return urlunsplit(parts._replace(query=urlencode(kept)))
+
+
+def _is_tracking_parameter(name: str) -> bool:
+    lowered = name.lower()
+    return lowered in _TRACKING_PARAMETERS or lowered.startswith("utm_")
 
 
 def _raw_payload(result: Any) -> dict[str, Any]:
@@ -176,16 +228,17 @@ def _raw_payload(result: Any) -> dict[str, Any]:
 def normalize_results(
     results: Iterable[Any],
     *,
-    asset: AssetSpec,
     query: str,
     as_of_utc: datetime | str,
     lookback_days: int = DEFAULT_LOOKBACK_DAYS,
     ingested_at: datetime | str | None = None,
 ) -> NewsBatch:
-    """Convert Exa results for ``asset`` into ``news_articles`` rows.
+    """Convert Exa results into ``news_articles`` rows.
 
     ``results`` may be ``exa_py`` ``Result`` objects or any object with the same
-    attributes, which keeps the golden tests independent of the SDK.
+    attributes, which keeps the golden tests independent of the SDK. The searched
+    ticker is not a parameter: attribution is decided by the text alone, so a
+    result that names no universe ticker produces no row.
     """
     if lookback_days <= 0:
         raise ValueError(f"lookback_days must be positive, got {lookback_days}.")
@@ -195,7 +248,8 @@ def normalize_results(
 
     rows: list[dict[str, Any]] = []
     seen = 0
-    skipped_missing = skipped_date_only = skipped_window = skipped_invalid = 0
+    skipped_missing = skipped_date_only = skipped_window = 0
+    skipped_no_ticker = skipped_invalid = 0
 
     for result in results:
         seen += 1
@@ -223,9 +277,24 @@ def normalize_results(
         title = _text(getattr(result, "title", None))
         text = _text(getattr(result, "text", None))
         haystack = "\n".join(part for part in (title, text) if part)
-        symbols = {asset.symbol, *match_tickers(haystack)}
+        # Textual attribution only. Crediting the searched ticker as well would
+        # drag every near-miss the search engine returns (Samsung SDI for a
+        # Samsung Electronics query, a supplier story that never names the
+        # listing) into that ticker's sentiment average.
+        symbols = match_tickers(haystack)
+        if not symbols:
+            LOGGER.warning(
+                "exa: skipping %s because neither the title nor the text names a "
+                "universe ticker (search query %r).",
+                url,
+                query,
+            )
+            skipped_no_ticker += 1
+            continue
 
-        article_id = hashlib.sha1(url.encode("utf-8")).hexdigest()[:24]
+        article_id = hashlib.sha1(
+            _canonical_url(url).encode("utf-8")
+        ).hexdigest()[:24]
         source_name = urlparse(url).netloc or None
         author = _text(getattr(result, "author", None))
         exa_score = _score(getattr(result, "score", None))
@@ -261,6 +330,7 @@ def normalize_results(
         skipped_missing_timestamp=skipped_missing,
         skipped_date_only=skipped_date_only,
         skipped_out_of_window=skipped_window,
+        skipped_no_ticker=skipped_no_ticker,
         skipped_invalid=skipped_invalid,
     )
 
@@ -333,7 +403,8 @@ def ingest_news(
         exa = Exa(get_settings().require_exa_api_key())
 
     all_rows: list[dict[str, Any]] = []
-    seen = skipped_missing = skipped_date_only = skipped_window = skipped_invalid = 0
+    seen = skipped_missing = skipped_date_only = skipped_window = 0
+    skipped_no_ticker = skipped_invalid = 0
     for symbol in selected:
         asset = ASSETS_BY_SYMBOL[symbol]
         query, results = search_symbol(
@@ -345,7 +416,6 @@ def ingest_news(
         )
         batch = normalize_results(
             results,
-            asset=asset,
             query=query,
             as_of_utc=as_of,
             lookback_days=lookback_days,
@@ -355,15 +425,18 @@ def ingest_news(
         skipped_missing += batch.skipped_missing_timestamp
         skipped_date_only += batch.skipped_date_only
         skipped_window += batch.skipped_out_of_window
+        skipped_no_ticker += batch.skipped_no_ticker
         skipped_invalid += batch.skipped_invalid
         all_rows.extend(batch.rows)
         LOGGER.info(
-            "exa %s: %d results, %d rows (%d date-only, %d out of window).",
+            "exa %s: %d results, %d rows (%d date-only, %d out of window, "
+            "%d no ticker).",
             symbol,
             batch.results_seen,
             len(batch.rows),
             batch.skipped_date_only,
             batch.skipped_out_of_window,
+            batch.skipped_no_ticker,
         )
 
     # Two tickers can return the same URL; the upsert conflict key is
@@ -383,6 +456,7 @@ def ingest_news(
         skipped_missing_timestamp=skipped_missing,
         skipped_date_only=skipped_date_only,
         skipped_out_of_window=skipped_window,
+        skipped_no_ticker=skipped_no_ticker,
         skipped_invalid=skipped_invalid,
         by_symbol=by_symbol,
     )

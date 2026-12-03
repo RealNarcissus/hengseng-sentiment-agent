@@ -8,15 +8,21 @@ invent values, which is what the golden-sample tests exercise.
 Rules that hold for every source:
 
 * Timestamps are parsed through :func:`~hengseng_agent.time_utils.ensure_utc`.
-  A naive or malformed timestamp skips that one item with a logged warning and
-  an explicit counter; it is never guessed into UTC.
+  A naive or malformed *publication* timestamp skips that one item with a logged
+  warning and an explicit counter; it is never guessed into UTC. An unparseable
+  *ingest* timestamp (``scraped_at``) is different: that value is metadata, so
+  the pipeline substitutes the run's own ingest time, says so in the log, and
+  keeps the item.
 * An item is kept only inside ``[as_of_utc - lookback_days, as_of_utc]``. Items
   published after the cutoff are dropped, which is what keeps the zero-lookahead
   guarantee intact when a run happens to include future-dated rows.
 * Attribution uses :func:`~hengseng_agent.ingestion.ticker_matcher.match_tickers`
   and can yield **several** rows for one post (``raw_posts`` is keyed on
   ``(source, post_id, symbol)``). LIHKG is scoped to HKEX and Naver to KRX,
-  matching each actor's ``supported_exchanges``.
+  matching each actor's ``supported_exchanges``. Nothing is attributed by
+  *provenance* -- not the search keyword that found an item, not the query that
+  produced the run -- because a search hit is not evidence that the item is about
+  the searched ticker.
 * Rows are deduplicated on ``(source, post_id, symbol)`` before the upsert,
   because DuckDB's ``ON CONFLICT`` silently collapses duplicates inside one
   statement.
@@ -52,12 +58,17 @@ from .ticker_matcher import match_tickers, matched_aliases
 
 __all__ = [
     "DEFAULT_LOOKBACK_DAYS",
+    "LIHKG_LISTING_CATEGORY_IDS",
+    "LIHKG_MAX_REPLIES",
+    "LIHKG_MAX_THREADS",
     "LIHKG_SEARCH_KEYWORDS",
     "TELEGRAM_CHANNELS",
     "SocialBatch",
     "SocialIngestReport",
     "TelegramChannel",
     "build_lihkg_input",
+    "build_lihkg_listing_input",
+    "build_lihkg_thread_input",
     "build_naver_input",
     "build_telegram_inputs",
     "ingest_social",
@@ -84,6 +95,30 @@ LIHKG_SEARCH_KEYWORDS: dict[str, tuple[str, ...]] = {
 #: ``maxItems`` is per search keyword. 50 keeps a 10-day keyword sweep at a few
 #: hundred charged thread listings instead of thousands.
 LIHKG_MAX_ITEMS_PER_KEYWORD = 50
+
+#: ``mode="thread-list"`` category ids. Category 15 is 財經台, the board where
+#: retail posts about these listings are actually opened (verified live on
+#: 2026-12-03: ``catIds=["15"]`` returned rows with ``category == "財經台"``).
+#: Search mode only ever surfaces threads whose *title* matched a keyword, so the
+#: listing pass is what finds the "今日港股討論區" threads whose replies carry the
+#: actual ticker discussion.
+LIHKG_LISTING_CATEGORY_IDS: tuple[str, ...] = ("15",)
+
+#: ``maxItems`` for the listing pass: 25 threads × $0.002 is a rounding error
+#: next to the thread pass, and 25 recent finance threads per run is plenty.
+LIHKG_LISTING_MAX_ITEMS = 25
+
+#: Thread mode bills $0.003 per reply and a hot thread can hold thousands, so
+#: replies are capped. 30 is the first page of a busy thread: enough to capture
+#: the crowd's reaction without paying for a 900-floor pile-on.
+LIHKG_MAX_REPLIES = 30
+
+#: Thread mode bills $0.008 per thread plus replies, so the discovered set is
+#: ranked and capped. 25 threads is a few hundred charged rows per run at the
+#: ~30-reply cap; raising it buys recall on threads the ranking already judged
+#: least ticker-relevant.
+LIHKG_MAX_THREADS = 25
+LIHKG_MAX_UNNAMED_THREADS = 5
 
 #: ``maxResults`` is per stock. 150 across five boards is ~750 posts and still a
 #: cheap run; busier boards would only add retail noise for a 10-day window.
@@ -170,23 +205,62 @@ class SocialIngestReport:
 # --------------------------------------------------------------------------- #
 # Run inputs
 # --------------------------------------------------------------------------- #
+def _lihkg_base_input() -> dict[str, Any]:
+    """Fields every LIHKG mode accepts, so an omitted field is explicit."""
+    return {
+        "catIds": [],
+        "threadIds": [],
+        "threadUrls": [],
+        "bulkInput": "",
+        "keywords": [],
+        "aiLabels": False,
+        "proxyConfiguration": {"useApifyProxy": True},
+    }
+
+
 def build_lihkg_input(keywords: Sequence[str], *, lookback_days: int) -> dict[str, Any]:
     """Search-mode input for ``claude_code_reviewer/lihkg-scraper-en``."""
     _require_positive_days(lookback_days)
     if not keywords:
         raise ValueError("LIHKG needs at least one search keyword.")
     return {
+        **_lihkg_base_input(),
         "mode": "search",
         "keywords": list(keywords),
         "maxItems": LIHKG_MAX_ITEMS_PER_KEYWORD,
         "order": "desc_reply_time",
         "dateFrom": f"{lookback_days}d",
-        "aiLabels": False,
-        "catIds": [],
-        "threadIds": [],
-        "threadUrls": [],
-        "bulkInput": "",
-        "proxyConfiguration": {"useApifyProxy": True},
+    }
+
+
+def build_lihkg_listing_input(*, lookback_days: int) -> dict[str, Any]:
+    """Thread-list input: the newest 財經台 threads active in the window."""
+    _require_positive_days(lookback_days)
+    return {
+        **_lihkg_base_input(),
+        "mode": "thread-list",
+        "catIds": list(LIHKG_LISTING_CATEGORY_IDS),
+        "maxItems": LIHKG_LISTING_MAX_ITEMS,
+        "dateFrom": f"{lookback_days}d",
+    }
+
+
+def build_lihkg_thread_input(
+    thread_ids: Sequence[str], *, max_replies: int = LIHKG_MAX_REPLIES
+) -> dict[str, Any]:
+    """Thread-mode input: full OP body plus the first ``max_replies`` replies."""
+    ids = [str(thread_id).strip() for thread_id in thread_ids if str(thread_id).strip()]
+    if not ids:
+        raise ValueError("LIHKG thread mode needs at least one thread id.")
+    if max_replies <= 0:
+        raise ValueError(f"max_replies must be positive, got {max_replies}.")
+    return {
+        **_lihkg_base_input(),
+        "mode": "thread",
+        "threadIds": ids,
+        # Thread mode caps *threads* with maxItems, independently of maxReplies.
+        "maxItems": len(ids),
+        "maxReplies": max_replies,
     }
 
 
@@ -195,9 +269,14 @@ def build_naver_input(
 ) -> dict[str, Any]:
     """Discussion-board input for ``hgservices/naver-stock-discussion-scraper``.
 
-    ``dateFrom`` is a Korea-time calendar date, so the cutoff is shifted to KST
-    before the date is taken; computing it in UTC would drop the first nine hours
-    of the window.
+    ``dateFrom`` is a Korea-time calendar date, so the cutoff is taken from the
+    KST calendar conversion of ``as_of_utc``. That yields the exact start of the
+    Korean calendar day (e.g. ``2026-11-22``), which is what the board means by
+    the field. Taking the date from the UTC instant instead yields one day
+    *earlier* (``2026-11-21``) -- it does not drop posts, it only widens the range
+    the actor pages through, and those extra rows are discarded here anyway by
+    the exact-instant window filter. The KST date is therefore preferred: same
+    result, less to pay for.
     """
     _require_positive_days(lookback_days)
     if not stock_codes:
@@ -293,33 +372,37 @@ def run_actor(
     if run is None:
         raise RuntimeError(f"Apify actor {actor_id!r} returned no run object.")
 
+    # ``run.id`` is read once, before the poll loop replaces ``run``: a poll that
+    # returns ``None`` would otherwise crash on ``None.id`` while building the
+    # very message that is supposed to explain the disappearance.
+    run_id = run.id
     deadline = _time.monotonic() + max_wait.total_seconds()
     while run.status not in _TERMINAL_RUN_STATUSES:
         if _time.monotonic() >= deadline:
             raise RuntimeError(
-                f"Apify run {run.id} for {actor_id!r} did not finish within "
+                f"Apify run {run_id} for {actor_id!r} did not finish within "
                 f"{max_wait} (last status {run.status!r})."
             )
-        run = client.run(run.id).wait_for_finish(
+        run = client.run(run_id).wait_for_finish(
             wait_duration=poll_interval,
             timeout=timedelta(minutes=2),
         )
         if run is None:
             raise RuntimeError(
-                f"Apify run {run.id} for {actor_id!r} disappeared while polling."
+                f"Apify run {run_id} for {actor_id!r} disappeared while polling."
             )
 
     if run.status != "SUCCEEDED":
         detail = f": {run.status_message}" if run.status_message else ""
         raise RuntimeError(
-            f"Apify run {run.id} for {actor_id!r} finished with status "
+            f"Apify run {run_id} for {actor_id!r} finished with status "
             f"{run.status!r}{detail}. Refusing to continue without social data."
         )
 
     dataset_id = getattr(run, "default_dataset_id", None)
     if not dataset_id:
         raise RuntimeError(
-            f"Apify run {run.id} for {actor_id!r} succeeded without a "
+            f"Apify run {run_id} for {actor_id!r} succeeded without a "
             "default_dataset_id; cannot read its results."
         )
 
@@ -331,7 +414,7 @@ def run_actor(
                 f"{type(item).__name__} instead of an item object."
             )
         items.append(dict(item))
-    return ActorRunResult(run_id=run.id, status=run.status, items=tuple(items))
+    return ActorRunResult(run_id=run_id, status=run.status, items=tuple(items))
 
 
 # --------------------------------------------------------------------------- #
@@ -434,11 +517,15 @@ def _post_row(
 
 
 def _dedupe(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Keep the first row per ``(source, post_id, symbol)``."""
+    """Keep one row per ``(source, post_id, symbol)``, the richest by body."""
     seen: dict[tuple[str, str, str], dict[str, Any]] = {}
     for row in rows:
         key = (row["source"], row["post_id"], row["symbol"])
-        if key not in seen:
+        current = seen.get(key)
+        # Search and listing mode return a title-only stub for a thread that
+        # thread mode returns with its body. Re-assignment keeps the first
+        # insertion position, so row order stays stable while the body survives.
+        if current is None or len(row["text"] or "") > len(current["text"] or ""):
             seen[key] = row
     return list(seen.values())
 
@@ -446,6 +533,7 @@ def _dedupe(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
 def _parse_timestamp(
     value: Any, *, label: str, field_name: str
 ) -> datetime | None:
+    """Parse a *publication* timestamp; ``None`` means "skip this item"."""
     if value is None or (isinstance(value, str) and not value.strip()):
         LOGGER.warning("%s: missing %s; skipping item.", label, field_name)
         return None
@@ -456,9 +544,90 @@ def _parse_timestamp(
         return None
 
 
+def _scrape_stamp(value: Any, *, label: str, field_name: str, fallback: datetime) -> datetime:
+    """Resolve ``scraped_at``, substituting ``fallback`` (the run's ingest time).
+
+    ``scraped_at`` is observation metadata, not publication time: a missing or
+    malformed value must not drop the item. It is replaced by ``fallback``, which
+    is exactly what the pipeline knows -- the actor's own scrape happened before
+    this run's ingest instant. The log says "substituting", never "skipping",
+    because the item is kept.
+    """
+    if value is None or (isinstance(value, str) and not value.strip()):
+        LOGGER.warning(
+            "%s: missing %s; substituting the ingest timestamp %s.",
+            label,
+            field_name,
+            fallback.isoformat(),
+        )
+        return fallback
+    try:
+        return ensure_utc(value)
+    except (TypeError, ValueError) as exc:
+        LOGGER.warning(
+            "%s: unparseable %s (%s); substituting the ingest timestamp %s.",
+            label,
+            field_name,
+            exc,
+            fallback.isoformat(),
+        )
+        return fallback
+
+
+def _optional_timestamp(value: Any) -> datetime | None:
+    """Best-effort UTC parse for ranking only; never logs or raises."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        return ensure_utc(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _optional_bool(value: Any, *, field_name: str, label: str) -> bool | None:
+    """Coerce a boolean flag, dropping and complaining about anything else."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    LOGGER.warning("%s: dropping non-boolean %s=%r.", label, field_name, value)
+    return None
+
+
 # --------------------------------------------------------------------------- #
 # LIHKG
 # --------------------------------------------------------------------------- #
+def _lihkg_field(item: Mapping[str, Any], name: str) -> str | None:
+    """A trimmed string from one payload cell, or ``None`` when blank."""
+    value = item.get(name)
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _lihkg_body(item: Mapping[str, Any]) -> str | None:
+    """The author-written body, with quoted text never counted as theirs.
+
+    The actor sets ``own_text`` to ``""`` when a row is *only* a quote and to
+    ``null`` when the row carries no body at all (search and listing mode). The
+    difference matters: an empty ``own_text`` means "the author wrote nothing",
+    so falling back to ``content`` would import the quoted person's words into
+    the replier's own sentiment row. ``content`` is only used when ``own_text``
+    is ``None`` or absent.
+    """
+    own = item.get("own_text")
+    if isinstance(own, str):
+        return own.strip() or None
+    return _optional_text(item.get("content"))
+
+
+def _lihkg_haystack(item: Mapping[str, Any]) -> str:
+    title = _optional_text(item.get("title"))
+    body = _lihkg_body(item)
+    return "\n".join(part for part in (title, body) if part)
+
+
 def parse_lihkg(
     items: Iterable[Mapping[str, Any]],
     *,
@@ -466,13 +635,37 @@ def parse_lihkg(
     lookback_days: int = DEFAULT_LOOKBACK_DAYS,
     ingested_at: datetime | str | None = None,
 ) -> SocialBatch:
-    """Normalize ``lihkg-scraper-en`` search rows into ``raw_posts`` rows.
+    """Normalize every ``lihkg-scraper-en`` row shape into ``raw_posts`` rows.
 
-    LIHKG search mode returns thread listings with ``content``/``own_text``
-    usually null, so ``title`` is the primary text. Attribution first uses the
-    text, then falls back to a ``source_query`` that itself resolves to a
-    universe alias: the search was already scoped to that keyword, so a hit is
-    evidence the thread is about the ticker.
+    One payload can mix two row shapes, and both are accepted together:
+
+    * **Thread rows** -- search, thread-list, and the opening post of thread mode.
+      They carry ``thread_id``/``title``/``reply_count`` and no ``reply_id``;
+      ``content``/``own_text`` are null in search and listing mode but populated
+      in thread mode. ``post_id`` is the thread id.
+    * **Reply rows** -- thread mode only. They carry ``reply_id``/``floor`` and no
+      thread metadata. ``post_id`` is ``"<thread_id>:<reply_id>"`` so replies
+      never collide with their own thread on ``(source, post_id, symbol)``.
+
+    Attribution is textual only, never by provenance:
+
+    * A thread row gets every HKEX ticker named in its title/body.
+    * A reply inherits the thread's ticker **only when the thread resolves to
+      exactly one** HKEX ticker, and its own text can still add cross-mentioned
+      tickers. A thread naming zero or several tickers gives its replies no
+      anchor: "this thread is about HKEX tech" is not evidence about *which*
+      listing a given reply discusses, so those replies stand or fall on
+      :func:`match_tickers` of their own text.
+
+    ``source_query`` is deliberately ignored. Search mode tags every hit with the
+    keyword that found it, which used to let a thread like "中國太陽能無人機首飛"
+    inherit 小米 purely because LIHKG's search matched it. Dropping that fallback
+    is what makes ``skipped_no_ticker`` an honest recall number.
+
+    Prices and counts come from the payload; nothing is estimated. A missing or
+    malformed ``scraped_at`` is replaced by the run's ingest time with a log line
+    (see :func:`_scrape_stamp`), because it is observation metadata rather than
+    publication time.
     """
     _require_positive_days(lookback_days)
     as_of = ensure_utc(as_of_utc)
@@ -480,18 +673,54 @@ def parse_lihkg(
     window_start = _window_start(as_of, lookback_days)
     hkex_scope = frozenset(asset.symbol for asset in assets_for_exchange(ExchangeCode.HKEX))
 
+    materialized = list(items)
+
+    # Pass 1: thread-level context. A reply row has no title or URL of its own,
+    # and its attribution depends on how many tickers the *thread* names, so the
+    # thread rows are read before any row is emitted.
+    thread_urls: dict[str, str] = {}
+    best_haystack: dict[str, str] = {}
+    for item in materialized:
+        thread_id = _lihkg_field(item, "thread_id")
+        if thread_id is None or _lihkg_field(item, "reply_id") is not None:
+            continue
+        url = _optional_text(item.get("thread_url"))
+        if url is not None:
+            thread_urls.setdefault(thread_id, url)
+        haystack = _lihkg_haystack(item)
+        # Search rows carry a title but no body; the thread-mode row for the same
+        # id carries both. Keep the richest text so the anchor is decided on the
+        # most complete evidence available.
+        if len(haystack) > len(best_haystack.get(thread_id, "")):
+            best_haystack[thread_id] = haystack
+
+    thread_anchors: dict[str, str] = {}
+    for thread_id, haystack in best_haystack.items():
+        matched = match_tickers(haystack, symbols=hkex_scope)
+        if len(matched) == 1:
+            thread_anchors[thread_id] = matched[0]
+
     rows: list[dict[str, Any]] = []
     seen_items = skipped_window = skipped_no_ticker = skipped_invalid = 0
 
-    for item in items:
+    for item in materialized:
         seen_items += 1
-        thread_id = item.get("thread_id")
-        if thread_id is None or str(thread_id).strip() == "":
+        thread_id = _lihkg_field(item, "thread_id")
+        if thread_id is None:
             LOGGER.warning("lihkg: item without thread_id; skipping.")
             skipped_invalid += 1
             continue
-        thread_id = str(thread_id).strip()
-        label = f"lihkg thread {thread_id}"
+        reply_id = _lihkg_field(item, "reply_id")
+        is_reply = reply_id is not None
+        label = f"lihkg reply {thread_id}:{reply_id}" if is_reply else f"lihkg thread {thread_id}"
+
+        body = _lihkg_body(item)
+        if is_reply and body is None:
+            # Quote-only or deleted reply: nothing the author wrote, so there is
+            # no text to attribute and no sentiment to extract.
+            LOGGER.debug("%s: empty own_text; skipping reply.", label)
+            skipped_invalid += 1
+            continue
 
         published_at = _parse_timestamp(
             item.get("created_at"), label=label, field_name="created_at"
@@ -503,38 +732,38 @@ def parse_lihkg(
             skipped_window += 1
             continue
 
-        title = _optional_text(item.get("title"))
-        body = _optional_text(item.get("own_text"), item.get("content"))
-        haystack = "\n".join(part for part in (title, body) if part)
-        symbols = match_tickers(haystack, symbols=hkex_scope)
-        if not symbols:
-            anchored = match_tickers(
-                _optional_text(item.get("source_query")), symbols=hkex_scope
-            )
-            if not anchored:
-                skipped_no_ticker += 1
-                continue
-            symbols = anchored
-            LOGGER.debug(
-                "%s: attributed via source_query %r -> %s.",
-                label,
-                item.get("source_query"),
-                symbols,
-            )
+        title: str | None = None
+        if is_reply:
+            symbols_set = set(match_tickers(body, symbols=hkex_scope))
+            anchor = thread_anchors.get(thread_id)
+            if anchor is not None:
+                symbols_set.add(anchor)
+            symbols = tuple(sorted(symbols_set, key=_universe_rank))
+            post_id = f"{thread_id}:{reply_id}"
+            url = thread_urls.get(thread_id)
+        else:
+            title = _optional_text(item.get("title"))
+            symbols = match_tickers(_lihkg_haystack(item), symbols=hkex_scope)
+            post_id = thread_id
+            url = _optional_text(item.get("thread_url"))
 
-        scraped_at = _parse_timestamp(
-            item.get("scraped_at"), label=label, field_name="scraped_at"
-        ) or stamp
+        if not symbols:
+            skipped_no_ticker += 1
+            continue
+
+        scraped_at = _scrape_stamp(
+            item.get("scraped_at"), label=label, field_name="scraped_at", fallback=stamp
+        )
         for symbol in symbols:
             rows.append(
                 _post_row(
                     source="lihkg",
-                    post_id=thread_id,
+                    post_id=post_id,
                     symbol=symbol,
                     title=title,
                     text=body,
                     author=_optional_text(item.get("author")),
-                    url=_optional_text(item.get("thread_url")),
+                    url=url,
                     published_at=published_at,
                     scraped_at=scraped_at,
                     likes=_optional_int(
@@ -623,9 +852,9 @@ def parse_naver(
             # note it so a board whose posts never name the ticker is visible.
             LOGGER.debug("%s: attributed via board only.", label)
 
-        scraped_at = _parse_timestamp(
-            item.get("scrapedAt"), label=label, field_name="scrapedAt"
-        ) or stamp
+        scraped_at = _scrape_stamp(
+            item.get("scrapedAt"), label=label, field_name="scrapedAt", fallback=stamp
+        )
         for symbol in sorted(symbols, key=_universe_rank):
             rows.append(
                 _post_row(
@@ -644,10 +873,10 @@ def parse_naver(
                         item.get("dislikes"), field_name="dislikes", label=label
                     ),
                     views=_optional_int(item.get("views"), field_name="views", label=label),
-                    is_holder_verified=(
-                        item.get("isHolderVerified")
-                        if isinstance(item.get("isHolderVerified"), bool)
-                        else None
+                    is_holder_verified=_optional_bool(
+                        item.get("isHolderVerified"),
+                        field_name="isHolderVerified",
+                        label=label,
                     ),
                     language="ko",
                     raw_payload=item,
@@ -735,9 +964,9 @@ def parse_telegram(
             continue
         LOGGER.debug("%s: matched %s via %s.", label, symbols, matched_aliases(text))
 
-        scraped_at = _parse_timestamp(
-            item.get("scrapedAt"), label=label, field_name="scrapedAt"
-        ) or stamp
+        scraped_at = _scrape_stamp(
+            item.get("scrapedAt"), label=label, field_name="scrapedAt", fallback=stamp
+        )
         for symbol in symbols:
             rows.append(
                 _post_row(
@@ -810,6 +1039,47 @@ def _report(
     )
 
 
+def _lihkg_thread_candidates(
+    discovery: Sequence[Sequence[Mapping[str, Any]]],
+    *,
+    hkex_scope: frozenset[str],
+    limit: int = LIHKG_MAX_THREADS,
+    max_unnamed: int = LIHKG_MAX_UNNAMED_THREADS,
+) -> tuple[str, ...]:
+    """Rank the threads worth fetching in full, most informative first.
+
+    Discovery rows only carry a title. A thread whose title already names a
+    ticker earns its replies cheaply (the replies inherit the anchor), while
+    unnamed 財經台 threads are capped at ``max_unnamed`` so generic market/crypto
+    threads do not pad the thread-mode budget unnecessarily.
+    """
+    ranked: dict[str, tuple[int, float]] = {}
+    for items in discovery:
+        for item in items:
+            thread_id = _lihkg_field(item, "thread_id")
+            if thread_id is None or _lihkg_field(item, "reply_id") is not None:
+                continue
+            named = 1 if match_tickers(_lihkg_haystack(item), symbols=hkex_scope) else 0
+            activity = _optional_timestamp(item.get("last_reply_at")) or _optional_timestamp(
+                item.get("created_at")
+            )
+            score = (named, activity.timestamp() if activity is not None else 0.0)
+            if score > ranked.get(thread_id, (-1, float("-inf"))):
+                ranked[thread_id] = score
+    ordered = sorted(ranked.items(), key=lambda entry: entry[1], reverse=True)
+    selected: list[str] = []
+    unnamed_count = 0
+    for thread_id, (named, _) in ordered:
+        if not named:
+            if unnamed_count >= max_unnamed:
+                continue
+            unnamed_count += 1
+        selected.append(thread_id)
+        if len(selected) >= limit:
+            break
+    return tuple(selected)
+
+
 def ingest_social(
     conn: duckdb.DuckDBPyConnection,
     *,
@@ -824,6 +1094,21 @@ def ingest_social(
     ``client`` is an ``apify_client.ApifyClient``; it is created from
     ``APIFY_TOKEN`` when omitted so tests can inject one and never touch the
     network.
+
+    LIHKG needs three actor runs because one mode cannot answer both questions:
+
+    ``search``
+        Threads whose *title* matched a ticker keyword, within the window.
+    ``thread-list``
+        The newest 財經台 threads, which search never returns when the title
+        names no ticker ("今日港股討論區").
+    ``thread``
+        The ranked union of those thread ids, fetched in full: the OP body plus
+        the first :data:`LIHKG_MAX_REPLIES` replies.
+
+    All three payloads are parsed together. Thread-mode rows are listed first so
+    the dedupe on ``(source, post_id, symbol)`` keeps the richer OP row (which
+    has a body) instead of the search-mode stub for the same thread.
     """
     _require_positive_days(lookback_days)
     if not sources:
@@ -861,22 +1146,43 @@ def ingest_social(
                 for asset in assets
                 for keyword in LIHKG_SEARCH_KEYWORDS.get(asset.symbol, (asset.name_local,))
             ]
-            result = run_actor(
+            hkex_scope = frozenset(
+                asset.symbol for asset in assets_for_exchange(ExchangeCode.HKEX)
+            )
+            search = run_actor(
                 client,
                 LIHKG_ACTOR_ID,
                 build_lihkg_input(keywords, lookback_days=lookback_days),
             )
+            listing = run_actor(
+                client,
+                LIHKG_ACTOR_ID,
+                build_lihkg_listing_input(lookback_days=lookback_days),
+            )
+            run_ids = [search.run_id, listing.run_id]
+            thread_ids = _lihkg_thread_candidates(
+                (listing.items, search.items), hkex_scope=hkex_scope
+            )
+            items: list[dict[str, Any]] = []
+            if thread_ids:
+                threads = run_actor(
+                    client, LIHKG_ACTOR_ID, build_lihkg_thread_input(thread_ids)
+                )
+                run_ids.append(threads.run_id)
+                items.extend(threads.items)
+            items.extend(search.items)
+            items.extend(listing.items)
             batch = parse_lihkg(
-                result.items,
+                items,
                 as_of_utc=as_of,
                 lookback_days=lookback_days,
                 ingested_at=stamp,
             ).filtered(selected_set)
-            run_ids = (result.run_id,)
             LOGGER.info(
-                "lihkg: %d keywords, %d items, %d rows, %d out of window, "
-                "%d not attributable, %d invalid.",
+                "lihkg: %d keywords, %d threads in full, %d items, %d rows, "
+                "%d out of window, %d not attributable, %d invalid.",
                 len(keywords),
+                len(thread_ids),
                 batch.items_seen,
                 len(batch.rows),
                 batch.skipped_out_of_window,

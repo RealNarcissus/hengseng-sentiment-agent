@@ -204,11 +204,12 @@ def test_ingest_all_runs_every_stage_in_order(
     def fake_news(conn, *, as_of_utc, lookback_days, symbols):
         calls.append(f"news:{lookback_days}")
         return cli.NewsIngestReport(
-            items_seen=2,
+            items_seen=3,
             rows_written=1,
             skipped_missing_timestamp=0,
             skipped_date_only=1,
             skipped_out_of_window=0,
+            skipped_no_ticker=1,
             skipped_invalid=0,
             by_symbol={"0700.HK": 1},
         )
@@ -231,3 +232,49 @@ def test_ingest_all_runs_every_stage_in_order(
     assert code == 0
     assert calls == ["market", "social:lihkg,naver,telegram:5", "news:5", "sr"]
     assert "date_only=1" in out
+    assert "no_ticker=1" in out
+
+
+def test_as_of_requires_an_explicit_utc_offset() -> None:
+    # A naive cutoff used to reach ``ingest_news`` and blow up there, after the
+    # database was opened. argparse now rejects it before any work starts.
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["ingest-news", "--as-of", "2026-12-02T04:00:00"])
+    assert excinfo.value.code == 2
+
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["ingest-social", "--as-of", "yesterday"])
+    assert excinfo.value.code == 2
+
+
+def test_as_of_accepts_the_utc_forms_the_pipeline_writes() -> None:
+    parser = cli.build_parser()
+    for raw in ("2026-12-02T04:00:00Z", "2026-12-02T13:00:00+09:00"):
+        args = parser.parse_args(["ingest-news", "--as-of", raw])
+        assert args.as_of == datetime(2026, 12, 2, 4, 0, tzinfo=UTC)
+
+
+def test_unknown_symbol_is_rejected_before_any_actor_runs() -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["ingest-news", "--symbol", "9999.HK"])
+    assert excinfo.value.code == 2
+
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["ingest-social", "--source", "lihkg", "--symbol", "TSLA"])
+    assert excinfo.value.code == 2
+
+
+def test_every_universe_ticker_is_accepted_by_the_symbol_argument() -> None:
+    parser = cli.build_parser()
+    args = parser.parse_args(
+        ["ingest-market", "--symbol", "0700.HK", "--symbol", "005930.KS"]
+    )
+    assert args.symbols == ["0700.HK", "005930.KS"]
+
+
+@pytest.mark.parametrize("command", ["ingest-social", "ingest-news", "ingest-all"])
+@pytest.mark.parametrize("bad", ["0", "-3", "abc"])
+def test_lookback_days_rejects_non_positive_values(command: str, bad: str) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main([command, "--lookback-days", bad])
+    assert excinfo.value.code == 2

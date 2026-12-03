@@ -39,10 +39,85 @@ def test_results_follow_universe_order_not_text_order() -> None:
         ("035420", "035420.KS"),
         ("005380", "005380.KS"),
         ("373220", "373220.KS"),
+        # HKEX also writes its codes zero-padded to five digits, and a Chinese
+        # wire story spells them that way next to the board suffix.
+        ("00700", "0700.HK"),
+        ("09988", "9988.HK"),
+        ("03690", "3690.HK"),
+        ("01810", "1810.HK"),
+        ("00981", "0981.HK"),
     ],
 )
 def test_local_codes_match_standalone(code: str, symbol: str) -> None:
     assert match_tickers(f"今日 {code} 走勢") == (symbol,)
+
+
+def test_hkex_board_suffix_form_matches_once() -> None:
+    # The five-digit, four-digit and name spellings in one headline must yield
+    # one row, not three: attribution is per symbol, not per alias.
+    assert match_tickers("美團-W(03690) 股價") == ("3690.HK",)
+    assert match_tickers("00700 騰訊控股") == ("0700.HK",)
+    assert match_tickers("09988.HK 阿里巴巴") == ("9988.HK",)
+
+
+@pytest.mark.parametrize(
+    "text,symbol",
+    [
+        # Simplified Chinese: mainland wires and Simplified rewrites of the same
+        # story must attribute identically to the Traditional spelling.
+        ("腾讯控股今日反弹", "0700.HK"),
+        ("腾讯发布新游戏", "0700.HK"),
+        ("马化腾内部讲话", "0700.HK"),
+        ("美团点评外卖战", "3690.HK"),
+        ("美团骑手补贴", "3690.HK"),
+        ("王兴发全员信", "3690.HK"),
+        ("小米集团发布新车", "1810.HK"),
+        ("雷军直播带货", "1810.HK"),
+        ("中芯国际扩产", "0981.HK"),
+    ],
+)
+def test_simplified_chinese_aliases(text: str, symbol: str) -> None:
+    assert match_tickers(text) == (symbol,)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A local code followed by a currency or quantity unit is an amount.
+        "1810원",
+        "1810 원",
+        "3690萬",
+        "3690億",
+        "0981蚊",
+        "0700元",
+        "0700港元",
+        "3690股",
+        "1810張",
+        "1810手",
+        "3690%",
+        "005930만원",
+        "005930억",
+        "005930조",
+        "005930달러",
+        "005930엔",
+        "005930위안",
+    ],
+)
+def test_local_code_followed_by_a_quantity_unit_is_not_a_ticker(text: str) -> None:
+    assert match_tickers(text) == ()
+
+
+def test_suffix_guard_does_not_swallow_a_genuine_mention() -> None:
+    # The guard only looks at the character immediately after the code.
+    assert match_tickers("1810 小米集團 新車") == ("1810.HK",)
+    assert match_tickers("1810.HK") == ("1810.HK",)
+    assert match_tickers("($1810) 小米") == ("1810.HK",)
+    assert match_tickers("1810원 이지만 1810 小米도 언급") == ("1810.HK",)
+
+
+def test_subway_station_is_not_samsung_electronics() -> None:
+    assert match_tickers("삼전역 3번 출구") == ()
+    assert match_tickers("삼전 신고가") == ("005930.KS",)
 
 
 def test_digit_boundaries_reject_code_inside_a_longer_number() -> None:

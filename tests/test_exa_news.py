@@ -49,7 +49,6 @@ def test_build_query_names_both_scripts_and_the_exchange() -> None:
 def test_normalize_result_derives_id_domain_and_utc_instant() -> None:
     batch = normalize_results(
         [result()],
-        asset=SAMSUNG,
         query="q",
         as_of_utc=AS_OF,
         lookback_days=10,
@@ -76,7 +75,6 @@ def test_missing_published_date_is_skipped_with_a_warning(
 ) -> None:
     batch = normalize_results(
         [result(published_date=None)],
-        asset=SAMSUNG,
         query="q",
         as_of_utc=AS_OF,
         lookback_days=10,
@@ -92,7 +90,6 @@ def test_date_only_published_date_is_skipped_not_guessed(
 ) -> None:
     batch = normalize_results(
         [result(published_date="2026-12-01")],
-        asset=SAMSUNG,
         query="q",
         as_of_utc=AS_OF,
         lookback_days=10,
@@ -110,7 +107,6 @@ def test_exact_midnight_utc_is_treated_as_a_date_only_placeholder(
     # let an article published later that day leak into an earlier bar close.
     batch = normalize_results(
         [result(published_date="2026-12-01T00:00:00.000Z")],
-        asset=SAMSUNG,
         query="q",
         as_of_utc=AS_OF,
         lookback_days=10,
@@ -122,7 +118,6 @@ def test_exact_midnight_utc_is_treated_as_a_date_only_placeholder(
     # A real local midnight with an offset is a genuine instant and is kept.
     kept = normalize_results(
         [result(published_date="2026-12-02T00:00:00+09:00")],
-        asset=SAMSUNG,
         query="q",
         as_of_utc=AS_OF,
         lookback_days=10,
@@ -131,10 +126,79 @@ def test_exact_midnight_utc_is_treated_as_a_date_only_placeholder(
     assert kept.rows[0]["published_at"] == datetime(2026, 12, 1, 15, 0, tzinfo=UTC)
 
 
+@pytest.mark.parametrize(
+    "published_date",
+    [
+        # Regression for the string-regex guard, which only caught the exact
+        # ``T00:00:00[.0+]Z`` shape. Every spelling below is the same fabricated
+        # instant and must be rejected the same way.
+        "2026-12-01T00:00:00.000Z",
+        "2026-12-01T00:00:00Z",
+        "2026-12-01 00:00:00Z",
+        "2026-12-01T00:00Z",
+        "2026-12-01T00:00:00+00:00",
+        "2026-12-01T00:00:00-00:00",
+        "2026-12-01T00:00:00+0000",
+        "2026-12-01T00:00:00.000000+00:00",
+    ],
+)
+def test_every_utc_midnight_spelling_is_a_date_only_placeholder(
+    published_date: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    batch = normalize_results(
+        [result(published_date=published_date)],
+        query="q",
+        as_of_utc=AS_OF,
+        lookback_days=10,
+    )
+    assert batch.rows == ()
+    assert batch.skipped_date_only == 1
+    assert batch.skipped_invalid == 0
+    assert "exact midnight UTC" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("published_date", "expected_utc"),
+    [
+        # Local midnight with a real offset is a genuine instant: the check must
+        # look at the *original* offset, not at the UTC clock time, so both of
+        # these stay eligible even though one lands on a UTC clock boundary.
+        ("2026-12-02T00:00:00+09:00", datetime(2026, 12, 1, 15, 0, tzinfo=UTC)),
+        ("2026-12-01T00:00:00-05:00", datetime(2026, 12, 1, 5, 0, tzinfo=UTC)),
+        ("2026-12-01T08:00:00+08:00", datetime(2026, 12, 1, 0, 0, tzinfo=UTC)),
+    ],
+)
+def test_real_offsets_are_kept_even_at_an_exact_utc_clock_boundary(
+    published_date: str, expected_utc: datetime
+) -> None:
+    batch = normalize_results(
+        [result(published_date=published_date)],
+        query="q",
+        as_of_utc=AS_OF,
+        lookback_days=10,
+    )
+    assert len(batch.rows) == 1
+    assert batch.rows[0]["published_at"] == expected_utc
+    assert batch.skipped_date_only == 0
+
+
+def test_midnight_utc_after_a_real_offset_is_not_treated_as_a_placeholder() -> None:
+    # ``2026-12-01T09:00:00+09:00`` is 00:00Z, i.e. midnight *UTC* but a real
+    # clock time in Seoul. Only the fabricated placeholder -- offset zero *and*
+    # zero clock time -- is rejected.
+    batch = normalize_results(
+        [result(published_date="2026-12-02T09:00:00+09:00")],
+        query="q",
+        as_of_utc=AS_OF,
+        lookback_days=10,
+    )
+    assert len(batch.rows) == 1
+    assert batch.rows[0]["published_at"] == datetime(2026, 12, 2, 0, 0, tzinfo=UTC)
+
+
 def test_timestamp_without_offset_is_skipped() -> None:
     batch = normalize_results(
         [result(published_date="2026-12-01T09:30:00")],
-        asset=SAMSUNG,
         query="q",
         as_of_utc=AS_OF,
         lookback_days=10,
@@ -146,7 +210,6 @@ def test_timestamp_without_offset_is_skipped() -> None:
 def test_result_without_url_is_skipped() -> None:
     batch = normalize_results(
         [result(url=None)],
-        asset=SAMSUNG,
         query="q",
         as_of_utc=AS_OF,
         lookback_days=10,
@@ -163,7 +226,6 @@ def test_cross_mentioned_ticker_gets_its_own_row() -> None:
                 text="삼성전자와 SK하이닉스가 함께 수주했다.",
             )
         ],
-        asset=SAMSUNG,
         query="q",
         as_of_utc=AS_OF,
         lookback_days=10,
@@ -172,10 +234,87 @@ def test_cross_mentioned_ticker_gets_its_own_row() -> None:
     assert batch.rows[0]["article_id"] == batch.rows[1]["article_id"]
 
 
+def test_result_naming_no_universe_ticker_is_skipped_not_credited_to_the_query(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The old behaviour credited the searched ticker automatically, so a query
+    # for Samsung Electronics pulled this Samsung SDI story into 005930.KS.
+    batch = normalize_results(
+        [result(title="Samsung SDI raises battery output", text=None)],
+        query="Samsung Electronics 005930.KS 삼성전자 stock news",
+        as_of_utc=AS_OF,
+        lookback_days=10,
+    )
+    assert batch.rows == ()
+    assert batch.skipped_no_ticker == 1
+    assert batch.skipped_invalid == 0
+    assert "names a universe ticker" in caplog.text
+
+
+def test_result_naming_a_ticker_only_in_the_body_is_kept() -> None:
+    batch = normalize_results(
+        [result(title="Battery supplier wins order", text="삼성전자 向 battery plant 下單")],
+        query="q",
+        as_of_utc=AS_OF,
+        lookback_days=10,
+    )
+    assert [row["symbol"] for row in batch.rows] == ["005930.KS"]
+
+
+_Tracking_url = (
+    "https://www.reuters.com/technology/chip-demand-2026-12-01/"
+    "?utm_source=newsletter&utm_medium=email&fbclid=abc123&mc_cid=def&gclid=x"
+)
+
+
+def test_tracking_parameters_are_stripped_before_hashing_but_kept_in_the_url() -> None:
+    batch = normalize_results(
+        [result(url=_Tracking_url)],
+        query="q",
+        as_of_utc=AS_OF,
+        lookback_days=10,
+    )
+
+    assert len(batch.rows) == 1
+    row = batch.rows[0]
+    # The URL column stays verbatim: it is the evidence a human follows.
+    assert row["url"] == _Tracking_url
+    assert row["source_name"] == "www.reuters.com"
+    clean = "https://www.reuters.com/technology/chip-demand-2026-12-01/"
+    assert row["article_id"] == hashlib.sha1(clean.encode("utf-8")).hexdigest()[:24]
+
+
+def test_the_same_article_via_a_campaign_link_collapses_to_one_id() -> None:
+    clean = "https://www.reuters.com/technology/chip-demand-2026-12-01/"
+    batch = normalize_results(
+        [
+            result(url=clean),
+            result(url=f"{clean}?utm_campaign=spring&mc_eid=zzz"),
+        ],
+        query="q",
+        as_of_utc=AS_OF,
+        lookback_days=10,
+    )
+    assert len(batch.rows) == 1
+
+
+def test_query_parameters_that_identify_the_article_are_preserved() -> None:
+    url = "https://news.example.com/story?id=42&utm_source=feed"
+    batch = normalize_results(
+        [result(url=url)],
+        query="q",
+        as_of_utc=AS_OF,
+        lookback_days=10,
+    )
+    row = batch.rows[0]
+    assert row["url"] == url
+    canonical = "https://news.example.com/story?id=42"
+    assert row["article_id"] == hashlib.sha1(canonical.encode("utf-8")).hexdigest()[:24]
+
+
 def test_article_outside_the_window_is_dropped() -> None:
     batch = normalize_results(
         [result(published_date="2026-11-01T09:30:00.000Z")],
-        asset=SAMSUNG,
         query="q",
         as_of_utc=AS_OF,
         lookback_days=10,
@@ -187,7 +326,6 @@ def test_article_outside_the_window_is_dropped() -> None:
 def test_article_after_the_cutoff_is_dropped() -> None:
     batch = normalize_results(
         [result(published_date="2026-12-02T12:00:00.000Z")],
-        asset=SAMSUNG,
         query="q",
         as_of_utc=AS_OF,
         lookback_days=10,
@@ -197,7 +335,6 @@ def test_article_after_the_cutoff_is_dropped() -> None:
 
     later = normalize_results(
         [result(published_date="2026-12-02T12:00:00.000001Z")],
-        asset=SAMSUNG,
         query="q",
         as_of_utc=AS_OF,
         lookback_days=10,
@@ -209,7 +346,6 @@ def test_article_after_the_cutoff_is_dropped() -> None:
 def test_duplicate_urls_collapse_per_symbol() -> None:
     batch = normalize_results(
         [result(), result(), result(url="https://example.com/other")],
-        asset=SAMSUNG,
         query="q",
         as_of_utc=AS_OF,
         lookback_days=10,
@@ -253,7 +389,18 @@ def test_ingest_news_upserts_rows_and_reports_skips(
 ) -> None:
     conn = init_db(":memory:")
     try:
-        exa = _FakeExa([result(), result(published_date=None)])
+        exa = _FakeExa(
+            [
+                result(),
+                result(published_date=None),
+                # A near-miss the search engine returned for the same query.
+                result(
+                    url="https://example.com/sdi",
+                    title="Samsung SDI earnings",
+                    text="Samsung SDI said battery demand is recovering.",
+                ),
+            ]
+        )
         with caplog.at_level(logging.WARNING):
             report = ingest_news(
                 conn,
@@ -263,9 +410,10 @@ def test_ingest_news_upserts_rows_and_reports_skips(
                 exa=exa,
             )
 
-        assert report.items_seen == 2
+        assert report.items_seen == 3
         assert report.rows_written == 1
         assert report.skipped_missing_timestamp == 1
+        assert report.skipped_no_ticker == 1
         assert report.by_symbol == {"005930.KS": 1}
 
         stored = conn.execute(
@@ -300,7 +448,6 @@ def test_ingest_news_rejects_unknown_ticker() -> None:
 def test_published_at_is_always_timezone_aware() -> None:
     batch = normalize_results(
         [result(published_date="2026-12-01T18:30:00+09:00")],
-        asset=SAMSUNG,
         query="q",
         as_of_utc=AS_OF,
         lookback_days=10,

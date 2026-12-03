@@ -8,6 +8,7 @@ or a copy of one with a single field changed to exercise a branch.
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -16,10 +17,14 @@ import pytest
 
 from hengseng_agent.ingestion.apify_social import (
     LIHKG_ACTOR_ID,
+    LIHKG_LISTING_CATEGORY_IDS,
+    LIHKG_LISTING_MAX_ITEMS,
     NAVER_ACTOR_ID,
     TELEGRAM_ACTOR_ID,
     TelegramChannel,
     build_lihkg_input,
+    build_lihkg_listing_input,
+    build_lihkg_thread_input,
     build_naver_input,
     build_telegram_inputs,
     ingest_social,
@@ -59,9 +64,38 @@ def test_lihkg_input_is_a_bounded_search() -> None:
     assert payload["proxyConfiguration"] == {"useApifyProxy": True}
 
 
+def test_lihkg_listing_input_targets_the_finance_board() -> None:
+    payload = build_lihkg_listing_input(lookback_days=10)
+    assert payload["mode"] == "thread-list"
+    # 15 == 財經台, verified live on 2026-12-03.
+    assert payload["catIds"] == list(LIHKG_LISTING_CATEGORY_IDS) == ["15"]
+    assert payload["dateFrom"] == "10d"
+    assert payload["maxItems"] == LIHKG_LISTING_MAX_ITEMS
+    assert payload["keywords"] == []
+    assert payload["proxyConfiguration"] == {"useApifyProxy": True}
+
+
+def test_lihkg_thread_input_caps_replies_per_thread() -> None:
+    payload = build_lihkg_thread_input(["5000001", " 5000002 ", ""], max_replies=30)
+    assert payload["mode"] == "thread"
+    assert payload["threadIds"] == ["5000001", "5000002"]
+    # Thread mode caps *threads* with maxItems, independently of maxReplies.
+    assert payload["maxItems"] == 2
+    assert payload["maxReplies"] == 30
+    assert payload["catIds"] == []
+
+    with pytest.raises(ValueError, match="at least one thread id"):
+        build_lihkg_thread_input([])
+    with pytest.raises(ValueError, match="max_replies"):
+        build_lihkg_thread_input(["1"], max_replies=0)
+
+
 def test_naver_input_uses_a_korea_time_cutoff() -> None:
-    # 2026-12-01T20:00Z is already 12-02 05:00 KST. A UTC-only subtraction
-    # would emit 11-21 and silently lose a day of Korean posts.
+    # 2026-12-01T20:00Z is already 12-02 05:00 KST. The field is a Korean
+    # calendar date, so the KST conversion gives the exact start of the Korean
+    # day. Taking the date from the UTC instant gives 11-21 -- one day *earlier*
+    # -- which does not drop posts, it only widens the range the actor pages
+    # through (those extra rows are then dropped by the exact-instant filter).
     payload = build_naver_input(
         ["005930", "000660"], as_of_utc="2026-12-01T20:00:00Z", lookback_days=10
     )
@@ -69,10 +103,9 @@ def test_naver_input_uses_a_korea_time_cutoff() -> None:
     assert payload["dateFrom"] == "2026-11-22"
     assert payload["maxResults"] == 150
 
-    # The same cutoff taken from the naive UTC date loses a day of KST posts.
     utc_cutoff = (ensure_utc("2026-12-01T20:00:00Z") - timedelta(days=10)).date()
     assert utc_cutoff.isoformat() == "2026-11-21"
-    assert payload["dateFrom"] == "2026-11-22"
+    assert payload["dateFrom"] > utc_cutoff.isoformat()
 
 
 def test_telegram_inputs_are_grouped_by_message_budget() -> None:
@@ -96,12 +129,66 @@ def test_lookback_must_be_positive() -> None:
     with pytest.raises(ValueError, match="lookback_days"):
         build_lihkg_input(["騰訊"], lookback_days=0)
     with pytest.raises(ValueError, match="lookback_days"):
+        build_lihkg_listing_input(lookback_days=0)
+    with pytest.raises(ValueError, match="lookback_days"):
         parse_lihkg([], as_of_utc=AS_OF, lookback_days=-1)
 
 
 # --------------------------------------------------------------------------- #
 # LIHKG
 # --------------------------------------------------------------------------- #
+def _thread(**overrides: Any) -> dict[str, Any]:
+    """One thread-mode opening post, shaped exactly like the live actor's row."""
+    base: dict[str, Any] = {
+        "thread_id": "5000001",
+        "title": "騰訊 388 蚊阻力",
+        "content": "大家點睇騰訊?",
+        "own_text": "大家點睇騰訊?",
+        "quoted_author": None,
+        "quoted_text": None,
+        "author": "發帖者",
+        "category": "財經台",
+        "reply_count": 2,
+        "like_count": 5,
+        "dislike_count": 1,
+        "created_at": "2026-12-01T02:00:00.000Z",
+        "last_reply_at": "2026-12-01T03:00:00.000Z",
+        "thread_url": "https://lihkg.com/thread/5000001/page/1",
+        "source_mode": "thread",
+        "source_query": "5000001",
+        "scraped_at": "2026-12-02T00:00:00.000Z",
+    }
+    base.update(overrides)
+    return base
+
+
+def _reply(
+    text: str | None,
+    *,
+    thread_id: str = "5000001",
+    reply_id: str = "abc123",
+    floor: int = 2,
+    **overrides: Any,
+) -> dict[str, Any]:
+    """One reply row, shaped exactly like the live actor's row."""
+    base: dict[str, Any] = {
+        "reply_id": reply_id,
+        "thread_id": thread_id,
+        "floor": floor,
+        "author": "回覆者",
+        "content": text,
+        "own_text": text,
+        "quoted_author": None,
+        "quoted_text": None,
+        "like_count": 2,
+        "dislike_count": 0,
+        "created_at": "2026-12-01T02:30:00.000Z",
+        "scraped_at": "2026-12-02T00:00:00.000Z",
+    }
+    base.update(overrides)
+    return base
+
+
 def test_lihkg_sample_rows_are_utc_tencent_threads() -> None:
     batch = parse_lihkg(
         load_sample("lihkg-scraper-en"), as_of_utc=AS_OF, lookback_days=45
@@ -138,10 +225,144 @@ def test_lihkg_rows_outside_the_window_are_dropped() -> None:
     assert batch.skipped_out_of_window == 5
 
 
-def test_lihkg_source_query_anchors_an_unmatched_title() -> None:
+def test_lihkg_thread_mode_parses_the_op_and_its_replies() -> None:
+    batch = parse_lihkg(
+        [
+            _thread(),
+            _reply("衝呀", reply_id="r1", floor=2),
+            _reply("跌到300先算", reply_id="r2", floor=3),
+        ],
+        as_of_utc=AS_OF,
+        lookback_days=10,
+    )
+
+    by_post = {row["post_id"]: row for row in batch.rows}
+    assert set(by_post) == {"5000001", "5000001:r1", "5000001:r2"}
+    assert {row["symbol"] for row in batch.rows} == {"0700.HK"}
+
+    op = by_post["5000001"]
+    assert op["title"] == "騰訊 388 蚊阻力"
+    assert op["text"] == "大家點睇騰訊?"
+    assert op["replies"] == 2
+    assert op["likes"] == 5
+    assert op["dislikes"] == 1
+    assert op["url"] == "https://lihkg.com/thread/5000001/page/1"
+    assert op["published_at"] == datetime(2026, 12, 1, 2, 0, tzinfo=UTC)
+
+    r1 = by_post["5000001:r1"]
+    assert r1["title"] is None  # the thread title lives on the OP row only
+    assert r1["text"] == "衝呀"
+    assert r1["replies"] is None
+    assert r1["likes"] == 2
+    assert r1["dislikes"] == 0
+    # A reply row has no thread_url of its own; it inherits the thread's.
+    assert r1["url"] == "https://lihkg.com/thread/5000001/page/1"
+    assert r1["published_at"] == datetime(2026, 12, 1, 2, 30, tzinfo=UTC)
+    assert r1["language"] == "zh-HK"
+    assert r1["raw_payload"]["reply_id"] == "r1"
+
+
+def test_reply_inherits_the_only_ticker_its_thread_names() -> None:
+    # The reply text names nothing; the thread names exactly one HKEX ticker, so
+    # the reply belongs to that ticker's crowd reaction.
+    batch = parse_lihkg(
+        [_thread(title="騰訊 388 蚊阻力", content=None, own_text=None), _reply("莊家又震倉")],
+        as_of_utc=AS_OF,
+        lookback_days=10,
+    )
+    assert [row["symbol"] for row in batch.rows] == ["0700.HK", "0700.HK"]
+    assert batch.skipped_no_ticker == 0
+
+
+def test_reply_is_not_inherited_from_an_ambiguous_thread() -> None:
+    # Two tickers in the title is not evidence about *which* listing the reply
+    # discusses, so the reply must match on its own text -- and here it does not.
+    batch = parse_lihkg(
+        [
+            _thread(title="騰訊 阿里巴巴 邊隻好?", content=None, own_text=None),
+            _reply("兩隻都買"),
+        ],
+        as_of_utc=AS_OF,
+        lookback_days=10,
+    )
+    # Only the OP's own two rows survive; the reply has no anchor to inherit.
+    assert [row["post_id"] for row in batch.rows] == ["5000001", "5000001"]
+    assert [row["symbol"] for row in batch.rows] == ["0700.HK", "9988.HK"]
+    assert batch.skipped_no_ticker == 1
+
+
+def test_reply_on_an_unattributed_thread_needs_its_own_ticker() -> None:
+    batch = parse_lihkg(
+        [_thread(title="今日港股討論區", content=None, own_text=None), _reply("小米抵買")],
+        as_of_utc=AS_OF,
+        lookback_days=10,
+    )
+    assert [row["post_id"] for row in batch.rows] == ["5000001:abc123"]
+    assert [row["symbol"] for row in batch.rows] == ["1810.HK"]
+    # The OP itself names no ticker and is counted as such.
+    assert batch.skipped_no_ticker == 1
+
+
+def test_reply_adds_a_cross_mentioned_ticker_to_its_thread_anchor() -> None:
+    batch = parse_lihkg(
+        [_thread(), _reply("騰訊 同 美團 都跌")],
+        as_of_utc=AS_OF,
+        lookback_days=10,
+    )
+    reply_rows = [row for row in batch.rows if row["post_id"] == "5000001:abc123"]
+    assert [row["symbol"] for row in reply_rows] == ["0700.HK", "3690.HK"]
+
+
+def test_quote_only_reply_is_skipped() -> None:
+    # The actor sets own_text to "" when a reply is only a quote; inheriting
+    # ``content`` there would attribute the quoted person's words to the replier.
+    batch = parse_lihkg(
+        [
+            _thread(),
+            _reply(
+                "",
+                content="引用：騰訊見底未? 我認為未",
+                own_text="",
+                reply_id="quote-only",
+            ),
+        ],
+        as_of_utc=AS_OF,
+        lookback_days=10,
+    )
+    assert [row["post_id"] for row in batch.rows] == ["5000001"]
+    assert batch.skipped_invalid == 1
+
+
+def test_reply_outside_the_window_is_dropped_by_its_own_timestamp() -> None:
+    batch = parse_lihkg(
+        [_thread(), _reply("遲來的回覆", created_at="2026-12-02T12:00:00.001Z")],
+        as_of_utc=AS_OF,
+        lookback_days=10,
+    )
+    assert [row["post_id"] for row in batch.rows] == ["5000001"]
+    assert batch.skipped_out_of_window == 1
+
+
+def test_search_mode_stub_is_replaced_by_the_richer_thread_mode_row() -> None:
+    # Search rows carry a title but no body; the thread-mode row for the same id
+    # does. Whichever order they arrive in, the stored OP keeps the body.
+    stub = _thread(content=None, own_text=None, source_mode="search")
+    batch = parse_lihkg(
+        [stub, _thread()],
+        as_of_utc=AS_OF,
+        lookback_days=10,
+    )
+    assert len(batch.rows) == 1
+    assert batch.rows[0]["text"] == "大家點睇騰訊?"
+
+
+def test_lihkg_source_query_is_not_used_to_attribute_a_thread() -> None:
+    # Regression: search mode tags every hit with the keyword that found it, and
+    # the old fallback credited that keyword's ticker. LIHKG returns plenty of
+    # threads that merely mention a keyword somewhere, so this must be refused.
     item = {
         "thread_id": "9999999",
-        "title": "今日港股討論區",
+        "title": "「無人機強國」中國太陽能無人機首飛成功",
         "content": None,
         "own_text": "大家點睇?",
         "created_at": "2026-12-01T03:00:00.000Z",
@@ -151,28 +372,44 @@ def test_lihkg_source_query_anchors_an_unmatched_title() -> None:
         "like_count": 1,
         "dislike_count": 0,
         "reply_count": 2,
-        "source_query": "騰訊",
+        "source_query": "小米",
     }
     batch = parse_lihkg([item], as_of_utc=AS_OF, lookback_days=10)
-    assert [row["symbol"] for row in batch.rows] == ["0700.HK"]
-    assert batch.skipped_no_ticker == 0
-
-
-def test_lihkg_unmatched_without_anchor_is_counted() -> None:
-    item = {
-        "thread_id": "8888888",
-        "title": "天文台颱風消息",
-        "created_at": "2026-12-01T03:00:00.000Z",
-        "source_query": "美團",
-    }
-    batch = parse_lihkg([item], as_of_utc=AS_OF, lookback_days=10)
-    # The anchor still attributes it to Meituan: the search was scoped to it.
-    assert [row["symbol"] for row in batch.rows] == ["3690.HK"]
-
-    no_anchor = dict(item, thread_id="8888889", source_query=None)
-    batch = parse_lihkg([no_anchor], as_of_utc=AS_OF, lookback_days=10)
     assert batch.rows == ()
     assert batch.skipped_no_ticker == 1
+
+
+def test_lihkg_missing_scraped_at_substitutes_the_ingest_stamp(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    item = _thread()
+    del item["scraped_at"]
+    stamp = datetime(2026, 12, 2, 1, 0, tzinfo=UTC)
+
+    with caplog.at_level(logging.WARNING):
+        batch = parse_lihkg(
+            [item], as_of_utc=AS_OF, lookback_days=10, ingested_at=stamp
+        )
+
+    assert len(batch.rows) == 1  # the item is kept
+    assert batch.rows[0]["scraped_at"] == stamp
+    assert "substituting the ingest timestamp" in caplog.text
+    assert "skipping item" not in caplog.text
+
+
+def test_lihkg_unparseable_scraped_at_also_substitutes(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    stamp = datetime(2026, 12, 2, 1, 0, tzinfo=UTC)
+    with caplog.at_level(logging.WARNING):
+        batch = parse_lihkg(
+            [_thread(scraped_at="昨天")],
+            as_of_utc=AS_OF,
+            lookback_days=10,
+            ingested_at=stamp,
+        )
+    assert batch.rows[0]["scraped_at"] == stamp
+    assert "substituting the ingest timestamp" in caplog.text
 
 
 def test_lihkg_duplicate_items_are_collapsed() -> None:
@@ -238,6 +475,35 @@ def test_naver_unknown_board_is_skipped() -> None:
     batch = parse_naver([item], as_of_utc=AS_OF, lookback_days=2)
     assert batch.rows == ()
     assert batch.skipped_invalid == 1
+
+
+def test_naver_non_boolean_holder_flag_is_dropped_with_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # A string "true" must not be coerced: the BOOLEAN column would take it, and
+    # a fabricated verification badge is a data-integrity bug, not a nicety.
+    item = dict(load_sample("naver-stock-discussion-scraper")[0])
+    item["isHolderVerified"] = "yes"
+    with caplog.at_level(logging.WARNING):
+        batch = parse_naver([item], as_of_utc=AS_OF, lookback_days=2)
+
+    assert len(batch.rows) == 1
+    assert batch.rows[0]["is_holder_verified"] is None
+    assert "non-boolean isHolderVerified" in caplog.text
+
+
+def test_naver_missing_scraped_at_substitutes_the_ingest_stamp(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    item = dict(load_sample("naver-stock-discussion-scraper")[0])
+    del item["scrapedAt"]
+    stamp = datetime(2026, 12, 2, 1, 0, tzinfo=UTC)
+    with caplog.at_level(logging.WARNING):
+        batch = parse_naver(
+            [item], as_of_utc=AS_OF, lookback_days=2, ingested_at=stamp
+        )
+    assert batch.rows[0]["scraped_at"] == stamp
+    assert "substituting the ingest timestamp" in caplog.text
 
 
 # --------------------------------------------------------------------------- #
@@ -318,13 +584,18 @@ class _FakeActorClient:
 
     def call(self, *, run_input: dict[str, Any], **_kwargs: Any) -> _FakeRun:
         self._client.calls.append((self._actor_id, run_input))
-        return self._client.runs[self._actor_id]
+        queued = self._client.runs[self._actor_id]
+        # A source that needs several runs of the same actor (LIHKG: search,
+        # thread-list, thread) queues one run per call, in call order.
+        if isinstance(queued, list):
+            return queued.pop(0)
+        return queued
 
 
 class _FakeClient:
     def __init__(
         self,
-        runs: dict[str, _FakeRun],
+        runs: dict[str, "_FakeRun | list[_FakeRun]"],
         datasets: dict[str, list[dict[str, Any]]],
     ) -> None:
         self.runs = runs
@@ -335,10 +606,26 @@ class _FakeClient:
         return _FakeActorClient(self, actor_id)
 
     def run(self, run_id: str) -> _FakeRunClient:
-        return _FakeRunClient(self.runs[run_id])
+        for queued in self.runs.values():
+            for candidate in queued if isinstance(queued, list) else [queued]:
+                if candidate.id == run_id:
+                    return _FakeRunClient(candidate)
+        raise KeyError(run_id)
 
     def dataset(self, dataset_id: str) -> _FakeDataset:
         return _FakeDataset(self.datasets[dataset_id])
+
+
+class _VanishingRunClient:
+    """A poll that returns nothing, i.e. the run object disappeared."""
+
+    def wait_for_finish(self, **_kwargs: Any) -> None:
+        return None
+
+
+class _VanishingClient(_FakeClient):
+    def run(self, run_id: str) -> _VanishingRunClient:
+        return _VanishingRunClient()
 
 
 def test_run_actor_returns_dataset_items() -> None:
@@ -367,22 +654,45 @@ def test_unfinished_run_times_out_instead_of_blocking_forever() -> None:
         run_actor(client, "act", {}, max_wait=timedelta(0))
 
 
+def test_run_that_disappears_while_polling_names_the_run_id() -> None:
+    # Regression: the error message used ``run.id`` after ``run`` had been
+    # rebound to the poll result, so a ``None`` poll crashed with
+    # "AttributeError: 'NoneType' object has no attribute 'id'" instead of the
+    # intended diagnostic.
+    client = _VanishingClient({"act": _FakeRun("run-1", "RUNNING", "ds-1")}, {"ds-1": []})
+    with pytest.raises(RuntimeError, match="disappeared while polling") as excinfo:
+        run_actor(client, "act", {}, max_wait=timedelta(minutes=1))
+    message = str(excinfo.value)
+    assert "run-1" in message
+    assert "NoneType" not in message
+
+
 # --------------------------------------------------------------------------- #
 # End-to-end upsert
 # --------------------------------------------------------------------------- #
+def _lihkg_client(sample: list[dict[str, Any]]) -> "_FakeClient":
+    return _FakeClient(
+        {
+            # LIHKG runs search -> thread-list -> thread, in that order.
+            LIHKG_ACTOR_ID: [
+                _FakeRun("run-lihkg-search", "SUCCEEDED", "ds-lihkg"),
+                _FakeRun("run-lihkg-list", "SUCCEEDED", "ds-lihkg"),
+                _FakeRun("run-lihkg-thread", "SUCCEEDED", "ds-lihkg"),
+            ],
+            NAVER_ACTOR_ID: _FakeRun("run-naver", "SUCCEEDED", "ds-naver"),
+        },
+        {
+            "ds-lihkg": sample,
+            "ds-naver": load_sample("naver-stock-discussion-scraper"),
+        },
+    )
+
+
 def test_ingest_social_writes_multi_ticker_rows() -> None:
     conn = init_db(":memory:")
     try:
-        client = _FakeClient(
-            {
-                LIHKG_ACTOR_ID: _FakeRun("run-lihkg", "SUCCEEDED", "ds-lihkg"),
-                NAVER_ACTOR_ID: _FakeRun("run-naver", "SUCCEEDED", "ds-naver"),
-            },
-            {
-                "ds-lihkg": load_sample("lihkg-scraper-en"),
-                "ds-naver": load_sample("naver-stock-discussion-scraper"),
-            },
-        )
+        sample = load_sample("lihkg-scraper-en")
+        client = _lihkg_client(sample)
         reports = ingest_social(
             conn,
             sources=("lihkg", "naver"),
@@ -392,6 +702,11 @@ def test_ingest_social_writes_multi_ticker_rows() -> None:
         )
 
         assert reports["lihkg"].rows_written == 5
+        assert reports["lihkg"].run_ids == (
+            "run-lihkg-search",
+            "run-lihkg-list",
+            "run-lihkg-thread",
+        )
         assert reports["naver"].rows_written == 11
         assert reports["naver"].by_symbol == {"005930.KS": 10, "000660.KS": 1}
 
@@ -400,16 +715,118 @@ def test_ingest_social_writes_multi_ticker_rows() -> None:
         ).fetchall()
         assert stored == [("000660.KS", 1), ("005930.KS", 10), ("0700.HK", 5)]
 
-        # Re-running against the same payload must not duplicate rows.
+        # Re-running against the same payload must not duplicate rows. A fresh
+        # client is used because the fake consumes one queued run per LIHKG call.
         ingest_social(
             conn,
             sources=("lihkg", "naver"),
             as_of_utc=AS_OF,
             lookback_days=45,
-            client=client,
+            client=_lihkg_client(sample),
         )
         total = conn.execute("SELECT count(*) FROM raw_posts").fetchone()[0]
         assert total == 16
+    finally:
+        conn.close()
+
+
+def test_ingest_social_lihkg_runs_search_listing_then_thread_mode() -> None:
+    conn = init_db(":memory:")
+    searching = [
+        _thread(
+            thread_id="6000001",
+            title="騰訊 388 蚊阻力",
+            content=None,
+            own_text=None,
+            source_mode="search",
+        ),
+        _thread(
+            thread_id="6000002",
+            title="今日港股討論區",
+            content=None,
+            own_text=None,
+            source_mode="search",
+        ),
+    ]
+    listing = [
+        _thread(
+            thread_id="6000002",
+            title="今日港股討論區",
+            content=None,
+            own_text=None,
+            source_mode="thread-list",
+        ),
+        _thread(
+            thread_id="6000003",
+            title="美股認真討論區",
+            content=None,
+            own_text=None,
+            source_mode="thread-list",
+            last_reply_at="2026-11-25T03:00:00.000Z",
+        ),
+    ]
+    threaded = [
+        _thread(thread_id="6000001"),
+        _reply("衝呀", thread_id="6000001", reply_id="r1"),
+        _thread(
+            thread_id="6000002",
+            title="今日港股討論區",
+            content="大家有咩貨?",
+            own_text="大家有咩貨?",
+        ),
+        _reply("小米抵買", thread_id="6000002", reply_id="r2"),
+    ]
+    try:
+        client = _FakeClient(
+            {
+                LIHKG_ACTOR_ID: [
+                    _FakeRun("run-search", "SUCCEEDED", "ds-search"),
+                    _FakeRun("run-list", "SUCCEEDED", "ds-list"),
+                    _FakeRun("run-thread", "SUCCEEDED", "ds-thread"),
+                ]
+            },
+            {
+                "ds-search": searching,
+                "ds-list": listing,
+                "ds-thread": threaded,
+            },
+        )
+        reports = ingest_social(
+            conn,
+            sources=("lihkg",),
+            as_of_utc=AS_OF,
+            lookback_days=10,
+            client=client,
+        )
+
+        assert [run_input["mode"] for _, run_input in client.calls] == [
+            "search",
+            "thread-list",
+            "thread",
+        ]
+        thread_call = client.calls[2][1]
+        # Ranked by "title names a ticker" first, then most recently active:
+        # 6000001 is the only named thread, then 6000002 (active 03:00) beats
+        # 6000003 (last active 11-25).
+        assert thread_call["threadIds"] == ["6000001", "6000002", "6000003"]
+        assert thread_call["maxItems"] == 3
+        assert thread_call["maxReplies"] == 30
+
+        report = reports["lihkg"]
+        assert report.run_ids == ("run-search", "run-list", "run-thread")
+        # 6000001 OP + its reply (inherited) + 6000002 OP? no: the OP names no
+        # ticker, but its reply does -- and the OP row itself is still the
+        # richest stub from thread mode, so only the reply is written.
+        posts = conn.execute(
+            "SELECT post_id, symbol FROM raw_posts WHERE source = 'lihkg' "
+            "ORDER BY post_id, symbol"
+        ).fetchall()
+        assert posts == [
+            ("6000001", "0700.HK"),
+            ("6000001:r1", "0700.HK"),
+            ("6000002:r2", "1810.HK"),
+        ]
+        assert report.by_symbol == {"0700.HK": 2, "1810.HK": 1}
     finally:
         conn.close()
 
@@ -458,3 +875,30 @@ def test_social_window_is_strict_about_the_upper_bound() -> None:
     )
     assert just_after.rows == ()
     assert just_after.skipped_out_of_window == 1
+
+
+def test_lihkg_thread_candidates_caps_unnamed_padding() -> None:
+    from hengseng_agent.ingestion.apify_social import _lihkg_thread_candidates
+
+    discovery = [
+        [
+            {
+                "thread_id": f"unnamed-{idx}",
+                "title": f"Generic thread {idx}",
+                "last_reply_at": f"2026-12-02T{10 + idx:02d}:00:00Z",
+            }
+            for idx in range(10)
+        ]
+        + [
+            {
+                "thread_id": "named-1",
+                "title": "騰訊業績討論",
+                "last_reply_at": "2026-12-01T00:00:00Z",
+            }
+        ]
+    ]
+    selected = _lihkg_thread_candidates(
+        discovery, hkex_scope=frozenset({"0700.HK"}), limit=25, max_unnamed=3
+    )
+    assert selected[0] == "named-1"
+    assert len(selected) == 4
