@@ -210,7 +210,7 @@ Every stage outperformed the zero-return `RMSE` baseline and produced positive e
 
 ## Standalone Visual Report
 
-`hengseng render-report` defaults to the **`editorial`** brief theme (`--theme editorial`, outputting `data/hengseng_report.html`, mirrored in [`docs/report_preview.html`](docs/report_preview.html) and [`docs/report_editorial.html`](docs/report_editorial.html), `229,198` B; alternate `--theme bento` also remains available in [`docs/report_bento.html`](docs/report_bento.html), `230,535` B). Both themes share the validated payload ([`reporting/data.py`](src/hengseng_agent/reporting/data.py)), SVG primitives ([`reporting/html_common.py`](src/hengseng_agent/reporting/html_common.py)), and XSS safeguards (`html.escape`, `http(s)`-only URL filtering, `0` `<script>` tags, zero external CDNs/fonts).
+`hengseng render-report` defaults to the **`editorial`** brief theme (`--theme editorial`, outputting `data/hengseng_report.html`, published in [`docs/report_preview.html`](docs/report_preview.html), `229,198` B; alternate `--theme bento` can also be rendered via CLI). The report renderer shares one validated payload ([`reporting/data.py`](src/hengseng_agent/reporting/data.py)), SVG primitives ([`reporting/html_common.py`](src/hengseng_agent/reporting/html_common.py)), and XSS safeguards (`html.escape`, `http(s)`-only URL filtering, `0` `<script>` tags, zero external CDNs/fonts).
 
 > **Viewing Locally:** GitHub previews `.html` files as raw source code. Download or open [`docs/report_preview.html`](docs/report_preview.html) locally in any browser to switch across all 5 pure-CSS views (`Executive Brief`, `HKEX (5) & KRX (5)`, `4-Stage Ablation`, `Sentiment Drivers`, `Telemetry & Ledger`), filter exchanges (`All / HKEX / KRX`), and expand per-ticker S/R and grounded citation drawers.
 
@@ -231,9 +231,7 @@ Every stage outperformed the zero-return `RMSE` baseline and produced positive e
 ├── pyproject.toml
 ├── .env.example
 ├── docs/
-│   ├── report_preview.html          # Primary standalone Editorial report (0 JS)
-│   ├── report_editorial.html        # Editorial Brief HTML snapshot
-│   ├── report_bento.html            # Alternate Bento HTML snapshot
+│   ├── report_preview.html          # Standalone Editorial HTML report (0 JS)
 │   └── images/                      # README report screenshots
 ├── samples/                         # Raw Apify LIHKG / Naver / Telegram JSON fixtures
 ├── src/hengseng_agent/
