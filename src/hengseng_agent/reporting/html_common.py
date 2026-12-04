@@ -343,6 +343,71 @@ def collect_top_drivers(
     return collected
 
 
+def _is_forecast_hit(forecast: dict[str, Any]) -> bool | None:
+    """Return whether a verified next-bar forecast matched realized direction."""
+    actual = forecast.get("actual_price_next")
+    if actual is None:
+        return None
+    act_val = float(actual)
+    cur_val = float(forecast["current_price"])
+    side = str(forecast["position_side"])
+    return (
+        (side == "long" and act_val > cur_val)
+        or (side == "short" and act_val < cur_val)
+        or (side == "flat" and abs(act_val / cur_val - 1.0) < 0.005)
+    )
+
+
+def compute_overview_kpis(payload: dict[str, Any]) -> list[dict[str, str]]:
+    """Build the 4 executive KPI tiles dynamically from a validated report payload."""
+    settlement = payload["settlement"]
+    ablation = payload["ablation"]
+    live = payload["telemetry"]["live"]
+    total_preds = settlement["total_predictions"]
+    verified_preds = settlement["verified_predictions"]
+    is_settled = verified_preds > 0
+    s4_settle = settlement["by_stage"]["interaction"]
+    s3_settle = settlement["by_stage"]["sentiment"]
+    matched_s1 = ablation["regimes"]["matched_sentiment"]["price_tech"]["metrics"]["pooled"]
+    matched_s4 = ablation["regimes"]["matched_sentiment"]["interaction"]["metrics"]["pooled"]
+
+    if is_settled:
+        kpi1_val = f"{verified_preds}/{total_preds}"
+        kpi1_sub = f"S4 RMSE {fmt_number(s4_settle['rmse'], 5)} vs {fmt_number(s4_settle['zero_rmse'], 5)}"
+        kpi1_tone = "ok"
+        kpi3_lbl = "Live 80% PI Hit"
+        kpi3_val = f"{s3_settle['pi_hits']}/{s3_settle['pi_total']} · {s4_settle['pi_hits']}/{s4_settle['pi_total']}"
+        kpi3_sub = f"S4 EW gross {fmt_percent(s4_settle['ew_gross_return'], 2, signed=True)}"
+        kpi3_tone = "ok" if (s4_settle["ew_gross_return"] or 0.0) >= 0 else "warn"
+    else:
+        kpi1_val = f"0/{total_preds}"
+        kpi1_sub = "Awaiting verify-predictions"
+        kpi1_tone = "muted"
+        kpi3_lbl = "Matched Dir. Acc"
+        kpi3_val = fmt_percent(matched_s4["directional_accuracy"])
+        kpi3_sub = f"vs {fmt_percent(matched_s1['directional_accuracy'])} S1 (n={matched_s4['n_rows']})"
+        kpi3_tone = "ok"
+
+    return [
+        {"icon": "check", "label": "Verified Open", "value": kpi1_val, "sub": kpi1_sub, "tone": kpi1_tone},
+        {
+            "icon": "chart",
+            "label": "Matched OOS MAPE",
+            "value": fmt_metric("price_mape_pct", matched_s4["price_mape_pct"]),
+            "sub": f"vs {fmt_metric('price_mape_pct', matched_s1['price_mape_pct'])} S1 (n={matched_s4['n_rows']})",
+            "tone": "ok",
+        },
+        {"icon": "pulse", "label": kpi3_lbl, "value": kpi3_val, "sub": kpi3_sub, "tone": kpi3_tone},
+        {
+            "icon": "shield",
+            "label": "Gated Signals",
+            "value": f"{live['relevant_signals']:,} / {live['total_signals']:,}",
+            "sub": f"{fmt_percent(live['relevant_share'])} rel ≥ 0.5",
+            "tone": "muted",
+        },
+    ]
+
+
 def svg_price_chart(asset: dict[str, Any], theme: ChartTheme) -> str:
     """Render 40-bar intraday price trajectory, S/R bands, n+1 forecast & verified actual."""
     bars = asset["bars"]
@@ -415,7 +480,7 @@ def svg_price_chart(asset: dict[str, Any], theme: ChartTheme) -> str:
     )
     parts.append(
         f'<polygon points="{high_points} {low_points}" fill="{theme.envelope}" '
-        'fill-opacity="0.12" stroke="none" />'
+        'fill-opacity="0.18" stroke="none" />'
     )
 
     close_points = " ".join(
@@ -430,13 +495,20 @@ def svg_price_chart(asset: dict[str, Any], theme: ChartTheme) -> str:
     placed_label_ys: list[float] = []
 
     def place_right_label_y(target_y: float) -> float:
-        y = target_y
-        for prev_y in sorted(placed_label_ys):
-            if abs(y - prev_y) < 13.0:
-                y = prev_y + 13.0 if y >= prev_y else prev_y - 13.0
-        y = max(top + 8.0, min(top + plot_height - 4.0, y))
-        placed_label_ys.append(y)
-        return y
+        low_bound, high_bound = top + 8.0, top + plot_height - 4.0
+        base = max(low_bound, min(high_bound, target_y))
+        candidates = [base]
+        for prev_y in placed_label_ys:
+            candidates.extend((prev_y + 13.5, prev_y - 13.5))
+        for cand in sorted(
+            (max(low_bound, min(high_bound, c)) for c in candidates),
+            key=lambda c: abs(c - base),
+        ):
+            if all(abs(cand - prev_y) >= 13.0 for prev_y in placed_label_ys):
+                placed_label_ys.append(cand)
+                return cand
+        placed_label_ys.append(base)
+        return base
 
     def dashed_level(value: float | None, colour: str, label: str) -> None:
         if value is None:
@@ -482,8 +554,8 @@ def svg_price_chart(asset: dict[str, Any], theme: ChartTheme) -> str:
         parts.append(
             f'<rect x="{forecast_x - 8:.1f}" y="{upper_y:.1f}" width="16" '
             f'height="{max(lower_y - upper_y, 2.0):.1f}" fill="{theme.interval}" '
-            f'fill-opacity="0.22" stroke="{theme.interval}" stroke-opacity="0.55" '
-            'stroke-width="1" rx="3" />'
+            f'fill-opacity="0.22" stroke="{theme.interval}" stroke-opacity="0.72" '
+            'stroke-width="1.2" rx="3" />'
         )
     last_close = bars[-1]["close"]
     pred_y = y_at(float(forecast["pred_price_next"]))
@@ -497,16 +569,10 @@ def svg_price_chart(asset: dict[str, Any], theme: ChartTheme) -> str:
         f'r="4.2" fill="{theme.forecast}" stroke="{theme.dot_stroke}" stroke-width="1.5" />'
     )
 
-    if actual is not None:
+    hit = _is_forecast_hit(forecast)
+    if actual is not None and hit is not None:
         act_val = float(actual)
         act_y = y_at(act_val)
-        cur_val = float(forecast["current_price"])
-        side = str(forecast["position_side"])
-        hit = (
-            (side == "long" and act_val > cur_val)
-            or (side == "short" and act_val < cur_val)
-            or (side == "flat" and abs(act_val / cur_val - 1.0) < 0.005)
-        )
         act_colour = theme.actual_ok if hit else theme.actual_miss
         parts.append(
             f'<line x1="{x_at(len(bars) - 1):.1f}" y1="{y_at(last_close):.1f}" '
@@ -685,20 +751,26 @@ def svg_feature_importance(
     return "".join(parts)
 
 
-def render_price_legend(theme: ChartTheme, *, has_actual: bool) -> str:
-    actual_item = (
-        f'<span><i style="background:{theme.actual_ok};transform:rotate(45deg)"></i>verified actual</span>'
-        if has_actual
-        else ""
-    )
+def render_price_legend(
+    theme: ChartTheme, *, actual_hit: bool | None = None
+) -> str:
+    """Render legend swatches matching the exact colors and shapes in svg_price_chart."""
+    actual_item = ""
+    if actual_hit is not None:
+        act_colour = theme.actual_ok if actual_hit else theme.actual_miss
+        actual_item = (
+            f'<span><i style="background:{act_colour};transform:rotate(45deg);'
+            'width:8px;height:8px;border-radius:1px"></i>verified actual</span>'
+        )
     return (
         '<div class="legend">'
-        f'<span><i style="background:{theme.line}"></i>1h close</span>'
-        f'<span><i style="background:{theme.envelope};opacity:.35"></i>bar range</span>'
-        f'<span><i style="background:{theme.support}"></i>S1 support</span>'
-        f'<span><i style="background:{theme.resistance}"></i>R1 resistance</span>'
-        f'<span><i style="background:{theme.forecast}"></i>n+1 / 80% PI</span>'
-        f'<span><i style="background:{theme.crowd};border-radius:50%"></i>crowd target</span>'
+        f'<span><i style="background:{theme.line};height:2.5px;width:13px;border-radius:1px;vertical-align:3px"></i>1h close</span>'
+        f'<span><i style="background:{theme.envelope};opacity:.26"></i>bar range</span>'
+        f'<span><i style="background:none;border-top:2px dashed {theme.support};width:14px;height:0;vertical-align:3px;border-radius:0"></i>S1 support</span>'
+        f'<span><i style="background:none;border-top:2px dashed {theme.resistance};width:14px;height:0;vertical-align:3px;border-radius:0"></i>R1 resistance</span>'
+        f'<span><i style="background:{theme.interval}38;border:1.5px solid {theme.interval};border-radius:2px"></i>80% PI</span>'
+        f'<span><i style="background:{theme.forecast};border-radius:50%"></i>n+1</span>'
+        f'<span><i style="background:{theme.crowd};transform:rotate(45deg);width:8px;height:8px;border-radius:1px"></i>crowd target</span>'
         f"{actual_item}</div>"
     )
 
@@ -854,10 +926,7 @@ def render_asset_card(asset: dict[str, Any], theme: ChartTheme) -> str:
         if social["max_author_followers"] is not None
         else "—"
     )
-    has_actual = any(
-        pred.get("actual_price_next") is not None
-        for pred in asset["predictions"].values()
-    )
+    actual_hit = _is_forecast_hit(asset["predictions"]["interaction"])
     return f"""
 <article class="asset ex-item" data-exch="{esc(asset["exchange"])}">
   <div class="asset-head">
@@ -878,7 +947,7 @@ def render_asset_card(asset: dict[str, Any], theme: ChartTheme) -> str:
     <span><span class="k">causal eng</span> <span class="mono">{social["causal_likes"]:,} likes · {social["causal_views"]:,} views · {followers_text} max fol. · {social["causal_engagement_posts"]}/{social["raw_social_posts"]} scraped≤cutoff</span></span>
   </div>
   {svg_price_chart(asset, theme)}
-  {render_price_legend(theme, has_actual=has_actual)}
+  {render_price_legend(theme, actual_hit=actual_hit)}
   <div class="srline">
     <span><span class="k">S1</span> <span class="mono">{esc(fmt_price(support))}</span>
       {esc(f"({summary['dist_to_support_pct']:.2f}%)" if summary["dist_to_support_pct"] is not None else "")}</span>

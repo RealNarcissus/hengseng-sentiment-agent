@@ -15,6 +15,7 @@ from .html_common import (
     SCOPE_LABELS,
     ChartTheme,
     collect_top_drivers,
+    compute_overview_kpis,
     esc,
     exchange_cutoff_summary,
     fmt_local_time,
@@ -43,14 +44,14 @@ EDITORIAL_CHART_THEME = ChartTheme(
     axis_ink="#14181F",
     axis_muted="#6B7280",
     line="#14181F",
-    envelope="#0B7A4B",
-    support="#0B7A4B",
+    envelope="#64748B",
+    support="#0284C7",
     resistance="#EA632C",
-    forecast="#0B7A4B",
-    interval="#EA632C",
-    crowd="#6B7280",
+    forecast="#D97706",
+    interval="#D97706",
+    crowd="#6D28D9",
     actual_ok="#0B7A4B",
-    actual_miss="#EA632C",
+    actual_miss="#B91C1C",
     dot_stroke="#FFFFFF",
     track_bg="#F3F4F6",
     bar_fill="#14181F",
@@ -146,6 +147,22 @@ a:hover{text-decoration:underline}
 .chart-legend{display:flex;flex-wrap:wrap;gap:20px;font-size:12px;color:var(--muted)}
 .chart-legend span{display:inline-flex;align-items:center;gap:7px}
 .chart-legend i{width:11px;height:11px;border-radius:50%;display:inline-block}
+
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.kpi{
+  background:var(--paper);border:1px solid var(--border);border-radius:11px;
+  padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;gap:6px;
+}
+.kpi-top{display:flex;align-items:center;gap:7px}
+.kpi-ico{
+  width:24px;height:24px;border-radius:50%;background:var(--subtle);color:var(--emerald);
+  display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--border);
+}
+.kpi-label{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.03em}
+.kpi-val{font-size:20px;font-weight:700;letter-spacing:-0.02em;line-height:1.15;color:var(--ink)}
+.kpi-delta{font-size:11px;color:var(--emerald)}
+.kpi-delta.warn{color:var(--coral-ink)}
+.kpi-delta.muted{color:var(--muted)}
 
 .split-audit{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:stretch}
 .panel{
@@ -251,7 +268,7 @@ details[open] summary{color:var(--ink);margin-bottom:6px}
   .split-audit,.split-ex,.ex-pair{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:680px){
-  .stage-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpis,.stage-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
   .asset-grid{grid-template-columns:1fr}
   .panel,.asset{padding:14px}
   .tbl td.wrap{min-width:130px}
@@ -531,6 +548,16 @@ def render_editorial_report(payload: dict[str, Any]) -> str:
         )
 
     cutoff_str = exchange_cutoff_summary(assets)
+    kpis = compute_overview_kpis(payload)
+    kpi_cards_html = "".join(
+        '<article class="kpi">'
+        f'<div class="kpi-top"><span class="kpi-ico">{icon_svg(k["icon"], size=13)}</span>'
+        f'<span class="kpi-label">{esc(k["label"])}</span></div>'
+        f'<span class="kpi-val mono">{esc(k["value"])}</span>'
+        f'<span class="kpi-delta {"" if k["tone"] == "ok" else k["tone"]} mono">{esc(k["sub"])}</span>'
+        "</article>"
+        for k in kpis
+    )
     ablation_tables_html = "".join(
         f'<h3>{esc(title)}</h3>'
         + "".join(
@@ -601,6 +628,8 @@ def render_editorial_report(payload: dict[str, Any]) -> str:
 
     <!-- TAB 1: EXECUTIVE BRIEF -->
     <section id="panel-overview" class="tab-panel">
+      <div class="kpis">{kpi_cards_html}</div>
+
       <div class="chart-legend">
         <span><i style="background:#14181F"></i>Stage-4 Forecasted Move (Δ%)</span>
         <span><i style="background:#16B877"></i>{"Realized Positive Return" if is_settled else "Positive Move"}</span>

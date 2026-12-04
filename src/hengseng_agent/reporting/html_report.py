@@ -23,7 +23,7 @@ from .editorial import render_editorial_report
 ReportTheme = Literal["bento", "editorial"]
 
 REPORT_THEMES: tuple[ReportTheme, ...] = ("bento", "editorial")
-DEFAULT_REPORT_THEME: ReportTheme = "bento"
+DEFAULT_REPORT_THEME: ReportTheme = "editorial"
 DEFAULT_HTML_REPORT_PATH = PROJECT_ROOT / "data" / "hengseng_report.html"
 
 _THEME_RENDERERS = {

@@ -1,5 +1,10 @@
 # HengSeng Sentiment Agent (`hengseng-agent`)
 
+![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
+![DuckDB](https://img.shields.io/badge/DuckDB-1.4%2B-FFF000?logo=duckdb&logoColor=black)
+![Tests](https://img.shields.io/badge/Tests-518%20passed-0B7A4B)
+![License: MIT](https://img.shields.io/badge/License-MIT-14181F)
+
 **Cross-Exchange Multilingual Sentiment & Causal Next-Bar Price Prediction Engine for HKEX & KRX Equities**
 
 `hengseng-agent` is a zero-lookahead, deterministic quantitative research and forecasting pipeline that transforms bilingual social discourse (Cantonese/Chinese LIHKG forums, Korean Naver Finance boards, multi-market Telegram channels), multilingual web news (Exa), and multi-horizon market microstructure (`yfinance`) into causal hourly return forecasts, calibrated `80%` prediction intervals, volatility-scaled trading signals, and a self-contained analytical dashboard across ten flagship HKEX and KRX stocks.
@@ -47,7 +52,7 @@ flowchart LR
 
     subgraph S5["5. Settlement and Offline Reporting"]
         LED --> VER["verify-predictions (Realized 1h Close)"]
-        ABL --> RPT["CSS-Only HTML Reports (Bento and Editorial, 15 SVG Charts)"]
+        ABL --> RPT["CSS-Only HTML Reports (Editorial and Bento, 15 SVG Charts)"]
         LED --> RPT
         OK --> RPT
     end
@@ -203,16 +208,48 @@ Every stage outperformed the zero-return `RMSE` baseline and produced positive e
 
 ---
 
-## Standalone Visual Reports (`bento` & `editorial`)
+## Standalone Visual Report
 
-`hengseng render-report` supports two bespoke, completely offline CSS-only layouts sharing the validated payload ([`reporting/data.py`](src/hengseng_agent/reporting/data.py)), SVG primitives ([`reporting/html_common.py`](src/hengseng_agent/reporting/html_common.py)), and XSS sanitization (`html.escape` + `http(s)`-only URL filtering, zero `<script>` tags, zero external CDN/font dependencies):
+`hengseng render-report` defaults to the **`editorial`** brief theme (`--theme editorial`, outputting `data/hengseng_report.html`, mirrored in [`docs/report_preview.html`](docs/report_preview.html) and [`docs/report_editorial.html`](docs/report_editorial.html), `229,198` B; alternate `--theme bento` also remains available in [`docs/report_bento.html`](docs/report_bento.html), `230,535` B). Both themes share the validated payload ([`reporting/data.py`](src/hengseng_agent/reporting/data.py)), SVG primitives ([`reporting/html_common.py`](src/hengseng_agent/reporting/html_common.py)), and XSS safeguards (`html.escape`, `http(s)`-only URL filtering, `0` `<script>` tags, zero external CDNs/fonts).
 
-| Theme (`--theme`) | Artifact | Visual Architecture | Highlights |
-| --- | --- | --- | --- |
-| **`bento`** *(Default)* | [`docs/report_bento.html`](docs/report_bento.html) · [`docs/report_preview.html`](docs/report_preview.html) (`226,587` B) | Alabaster `#F4F5F7` canvas, hairline Bento cards, Obsidian & Volt-Lime `#A3EB58` accents, 5 isolated CSS section views | Rounded-track conviction hero chart with Lime peak callout, platform signal-mix donut (`907` retained), compact 4-stage ladder, `15` inline SVG charts |
-| **`editorial`** | [`docs/report_editorial.html`](docs/report_editorial.html) (`222,217` B) | Persistent Charcoal `#14181F` index rail + crisp white paper body, Emerald `#0B7A4B` & Coral `#EA632C` polarity, 5 isolated CSS section views | Split-capsule bidirectional forecast vs. realized return chart, `5/7` Telemetry Audit & OOS MAPE progression curve, `15` inline SVG charts |
+> **Viewing Locally:** GitHub previews `.html` files as raw source code. Download or open [`docs/report_preview.html`](docs/report_preview.html) locally in any browser to switch across all 5 pure-CSS views (`Executive Brief`, `HKEX (5) & KRX (5)`, `4-Stage Ablation`, `Sentiment Drivers`, `Telemetry & Ledger`), filter exchanges (`All / HKEX / KRX`), and expand per-ticker S/R and grounded citation drawers.
 
-- **Zero-JS 5-Tab Section Isolation & Persistent Filtering:** Both layouts use pure-CSS `<input type="radio">` section switching (`Overview` / `Executive Brief`, `HKEX (5) & KRX (5)`, `4-Stage Ablation`, `Sentiment Drivers`, `Telemetry & Ledger`) so each section renders in its own focused view instead of a single full-page scroll dump, paired with a persistent `All (10)` | `HKEX (5)` | `KRX (5)` scope filter. Assets are server-sorted per exchange by `(-relevant_social_signals, -abs(weighted_sentiment_score), -weighted_sentiment_score, symbol)`, displaying causal engagement (`scraped_at <= as_of_close_utc`), `40`-bar S1/R1/PI charts with verified outcome diamonds, and collapsible S/R tables plus top-`5` grounded citations (`<details>`).
+- **Primary Editorial Layout (`editorial`, Default):** Persistent charcoal navigation rail (`#14181F`) over a white brief canvas featuring the 4-KPI summary strip (`Verified Open`, `Matched OOS MAPE`, `Live 80% PI Hit`, `Gated Signals`), bidirectional Stage-4 vs. realized split-capsule return chart, telemetry & audit gate list, OOS MAPE ablation progression curve, and distinct semantic trajectory colors (`#0284C7` S1, `#EA632C` R1, `#D97706` `n+1` & `80% PI`, `#6D28D9` crowd target, `#0B7A4B`/`#B91C1C` verified actual).
+
+![Executive Brief KPIs and Matched-Window Ablation](docs/images/report_ablation.png)
+
+![Exchange Coverage Leaderboard and Per-Ticker Intraday S/R Trajectories](docs/images/report_leaderboard.png)
+
+---
+
+## Repository Structure
+
+```text
+.
+├── LICENSE
+├── README.md
+├── pyproject.toml
+├── .env.example
+├── docs/
+│   ├── report_preview.html          # Primary standalone Editorial report (0 JS)
+│   ├── report_editorial.html        # Editorial Brief HTML snapshot
+│   ├── report_bento.html            # Alternate Bento HTML snapshot
+│   └── images/                      # README report screenshots
+├── samples/                         # Raw Apify LIHKG / Naver / Telegram JSON fixtures
+├── src/hengseng_agent/
+│   ├── calendar.py                  # Exact HKEX & KRX exchange session calendars
+│   ├── cli.py                       # `hengseng` CLI command router
+│   ├── config.py                    # Pydantic settings & .env loader
+│   ├── time_utils.py                # Strict UTC normalization & offset guards
+│   ├── universe.py                  # 10-ticker HKEX & KRX equity definitions
+│   ├── analytics/                   # Per-timestamp 3-method causal S/R engine
+│   ├── extraction/                  # Schema-enforced LLM extractor & golden eval
+│   ├── ingestion/                   # yfinance, Apify social, Exa news & alignment
+│   ├── modeling/                    # 4-stage causal features & purged walk-forward CV
+│   ├── reporting/                   # Payload builder, SVG charts, Editorial & Bento HTML
+│   └── storage/                     # DuckDB TIMESTAMPTZ schema & idempotent writers
+└── tests/                           # 518 offline pytest specs + live golden eval runner
+```
 
 ---
 
@@ -253,7 +290,7 @@ Configuration variables (`.env` / `Settings` in `src/hengseng_agent/config.py`):
 | `hengseng extract-signals [--batch-size 16] [--max-concurrency 3] [--prompt-version v1]` | Run resumable micro-batched LLM extraction on un-extracted items |
 | `hengseng train-predict [--cost-bps 12] [--folds 4] [--output data/slice4_ablation.json]` | Evaluate `full_history` & `matched_sentiment` ablations and write `prediction_ledger` |
 | `hengseng verify-predictions` | Reconcile pending `prediction_ledger` rows against realized `1h` closes |
-| `hengseng render-report [--theme bento\|editorial] [--ablation-report PATH] [--output PATH]` | Render standalone CSS-only HTML report (`bento` or `editorial` theme; `data/hengseng_report.html` by default) |
+| `hengseng render-report [--theme editorial\|bento] [--ablation-report PATH] [--output PATH]` | Render standalone CSS-only HTML report (`editorial` default or `bento` theme; writes `data/hengseng_report.html` by default) |
 | `python -m tests.eval_extraction [--model MODEL] [--json]` | Run the `36`-item live golden evaluation (`dev` vs `held_out`) |
 
 ### Verification Suite (`pytest`)
@@ -272,3 +309,9 @@ TZ=Asia/Seoul PYTHONDONTWRITEBYTECODE=1 .venv/bin/pytest -p no:cacheprovider -q
 1. **Asynchronous Batch Extraction APIs (`100k+` Posts/Day Backfills):** Route multi-year or non-urgent overnight backfills away from real-time `AsyncOpenAI` chat completions onto asynchronous Batch APIs (e.g., Anthropic Message Batches API or Gemini Batch API keyed deterministically on `(source, source_item_id, symbol)`), cutting inference token costs by ~`50%` and eliminating `429` throughput throttling while retaining `AsyncSentimentExtractor` for hourly close inference.
 2. **Time-Indexed Engagement Snapshot Polling:** Add a longitudinal `engagement_snapshots (source, post_id, observed_at TIMESTAMPTZ, likes, views, replies)` stream at `15m–60m` intervals so engagement velocity and view acceleration become causally observable inside historical walk-forward folds instead of remaining masked at single-scrape cutoffs.
 3. **Extended Walk-Forward Settlement & Turnover Calibration:** Accumulate resolved `prediction_ledger` outcomes via scheduled `verify-predictions` runs to evaluate holding-period extension (`2h–4h`), probability-calibrated deadband sizing, and regime-conditional gating between HKEX and KRX.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).

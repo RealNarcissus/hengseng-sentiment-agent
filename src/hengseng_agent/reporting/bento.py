@@ -16,11 +16,11 @@ from .html_common import (
     SCOPE_LABELS,
     ChartTheme,
     collect_top_drivers,
+    compute_overview_kpis,
     esc,
     exchange_cutoff_summary,
     fmt_local_time,
     fmt_metric,
-    fmt_number,
     fmt_percent,
     fmt_price,
     fmt_utc,
@@ -46,9 +46,9 @@ BENTO_CHART_THEME = ChartTheme(
     axis_ink="#111214",
     axis_muted="#5F6672",
     line="#3B5BDB",
-    envelope="#4F6BF0",
-    support="#156D3B",
-    resistance="#B91C1C",
+    envelope="#64748B",
+    support="#0284C7",
+    resistance="#EA632C",
     forecast="#E88725",
     interval="#E88725",
     crowd="#6D28D9",
@@ -440,11 +440,7 @@ def render_bento_report(payload: dict[str, Any]) -> str:
     total_preds = settlement["total_predictions"]
     verified_preds = settlement["verified_predictions"]
     is_settled = verified_preds > 0
-    s4_settle = settlement["by_stage"]["interaction"]
-    s3_settle = settlement["by_stage"]["sentiment"]
 
-    matched_s1 = ablation["regimes"]["matched_sentiment"]["price_tech"]["metrics"]["pooled"]
-    matched_s4 = ablation["regimes"]["matched_sentiment"]["interaction"]["metrics"]["pooled"]
     full_hk = ablation["regimes"]["full_history"]["price_tech"]["metrics"]["HKEX"]
     full_kr = ablation["regimes"]["full_history"]["price_tech"]["metrics"]["KRX"]
 
@@ -454,17 +450,16 @@ def render_bento_report(payload: dict[str, Any]) -> str:
         else f"MODEL {esc(payload['model_version'])} · {total_preds} PENDING"
     )
     status_cls = "status-chip" if is_settled else "status-chip pending"
-
-    if is_settled:
-        kpi1_val = f"{verified_preds}/{total_preds}"
-        kpi1_sub = f"S4 RMSE {fmt_number(s4_settle['rmse'], 5)} vs {fmt_number(s4_settle['zero_rmse'], 5)}"
-        kpi3_val = f"{s3_settle['pi_hits']}/{s3_settle['pi_total']} · {s4_settle['pi_hits']}/{s4_settle['pi_total']}"
-        kpi3_sub = f"S4 EW gross {fmt_percent(s4_settle['ew_gross_return'], 2, signed=True)}"
-    else:
-        kpi1_val = f"0/{total_preds}"
-        kpi1_sub = "Awaiting verify-predictions"
-        kpi3_val = f"{fmt_percent(matched_s4['directional_accuracy'])}"
-        kpi3_sub = f"vs {fmt_percent(matched_s1['directional_accuracy'])} S1 (n={matched_s4['n_rows']})"
+    kpis = compute_overview_kpis(payload)
+    kpi_cards_html = "".join(
+        '<article class="kpi">'
+        f'<div class="kpi-top"><span class="kpi-ico">{icon_svg(k["icon"], size=14)}</span>'
+        f'<span class="kpi-label">{esc(k["label"])}</span></div>'
+        f'<span class="kpi-val mono">{esc(k["value"])}</span>'
+        f'<span class="kpi-delta {"muted " if k["tone"] == "muted" else ""}mono">{esc(k["sub"])}</span>'
+        "</article>"
+        for k in kpis
+    )
 
     drivers = collect_top_drivers(assets, limit_per_exchange=8)
     driver_rows: list[str] = []
@@ -581,28 +576,7 @@ def render_bento_report(payload: dict[str, Any]) -> str:
   <section id="panel-overview" class="tab-panel">
     <div class="bento">
       <div class="col">
-        <div class="kpis">
-          <article class="kpi">
-            <div class="kpi-top"><span class="kpi-ico">{icon_svg("check", size=14)}</span><span class="kpi-label">Verified Open</span></div>
-            <span class="kpi-val mono">{esc(kpi1_val)}</span>
-            <span class="kpi-delta mono">{esc(kpi1_sub)}</span>
-          </article>
-          <article class="kpi">
-            <div class="kpi-top"><span class="kpi-ico">{icon_svg("chart", size=14)}</span><span class="kpi-label">Matched OOS MAPE</span></div>
-            <span class="kpi-val mono">{esc(fmt_metric("price_mape_pct", matched_s4["price_mape_pct"]))}</span>
-            <span class="kpi-delta mono">vs {esc(fmt_metric("price_mape_pct", matched_s1["price_mape_pct"]))} S1 (n={matched_s4["n_rows"]})</span>
-          </article>
-          <article class="kpi">
-            <div class="kpi-top"><span class="kpi-ico">{icon_svg("pulse", size=14)}</span><span class="kpi-label">{ "Live 80% PI Hit" if is_settled else "Matched Dir. Acc" }</span></div>
-            <span class="kpi-val mono">{esc(kpi3_val)}</span>
-            <span class="kpi-delta mono">{esc(kpi3_sub)}</span>
-          </article>
-          <article class="kpi">
-            <div class="kpi-top"><span class="kpi-ico">{icon_svg("shield", size=14)}</span><span class="kpi-label">Gated Signals</span></div>
-            <span class="kpi-val mono">{live["relevant_signals"]:,} / {live["total_signals"]:,}</span>
-            <span class="kpi-delta muted mono">{esc(fmt_percent(live["relevant_share"]))} rel ≥ 0.5</span>
-          </article>
-        </div>
+        <div class="kpis">{kpi_cards_html}</div>
 
         <article class="card">
           <div class="card-head">

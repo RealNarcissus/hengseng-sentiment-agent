@@ -18,6 +18,7 @@ from hengseng_agent.config import get_settings
 from hengseng_agent.modeling.features import FEATURE_STAGES
 from hengseng_agent.reporting import (
     DEFAULT_HTML_REPORT_PATH,
+    DEFAULT_REPORT_THEME,
     REPORT_THEMES,
     build_report_payload,
     generate_report,
@@ -29,6 +30,7 @@ from hengseng_agent.reporting.data import (
     METRIC_SCOPES,
     _safe_url,
 )
+from hengseng_agent.reporting.editorial import EDITORIAL_CHART_THEME
 from hengseng_agent.storage.db import init_db
 from hengseng_agent.storage.writers import upsert_rows
 from hengseng_agent.universe import ASSETS
@@ -548,9 +550,12 @@ def test_end_to_end_report_and_cli(
 
     html = output.read_text(encoding="utf-8")
     assert "<!DOCTYPE html>" in html
+    assert "Quantitative Sentiment Brief" in html
     assert "HKEX (5)" in html and "KRX (5)" in html
     assert "4-Stage Ablation" in html
     assert "Telemetry &amp; Ledger" in html
+    assert "Verified Open" in html and "Matched OOS MAPE" in html and "Gated Signals" in html
+    assert "#D97706" in html and "#6D28D9" in html and "#0284C7" in html
     assert html.count('<svg class="chart"') == 15
     assert "Price MAPE" in html
     assert "<script" not in html
@@ -575,25 +580,25 @@ def test_end_to_end_report_and_cli(
     other = _asset(result.payload, "9988.HK")
     assert other["predictions"]["interaction"]["actual_price_next"] is None
 
-    # Editorial theme renders cleanly alongside Bento and shares payload invariants.
-    editorial_output = tmp_path / "editorial.html"
-    editorial_result = generate_report(
+    # Bento alternate theme also renders cleanly and shares payload invariants.
+    bento_output = tmp_path / "bento.html"
+    bento_result = generate_report(
         conn,
         ablation_report_path=ablation_path,
-        output_path=editorial_output,
-        theme="editorial",
+        output_path=bento_output,
+        theme="bento",
     )
-    ed_html = editorial_output.read_text(encoding="utf-8")
-    assert "<!DOCTYPE html>" in ed_html
-    assert "<script" not in ed_html
-    assert ed_html.count('<svg class="chart"') == 15
-    assert "Quantitative Sentiment Brief" in ed_html
-    assert "4-Stage Ablation" in ed_html
-    assert ".tab-panel{display:none" in ed_html
+    bento_html = bento_output.read_text(encoding="utf-8")
+    assert "<!DOCTYPE html>" in bento_html
+    assert "<script" not in bento_html
+    assert bento_html.count('<svg class="chart"') == 15
+    assert "Stage-4 Forecast Conviction" in bento_html
+    assert "4-Stage Ablation" in bento_html
+    assert ".tab-panel{display:none" in bento_html
     for tab_id in ("v-overview", "v-markets", "v-ablation", "v-drivers", "v-telemetry", "ex-all", "ex-hkex", "ex-krx"):
-        assert f'id="{tab_id}"' in ed_html
-    assert ed_html.count('<details class="cite-fold"') == 10
-    assert editorial_result.verified == 1
+        assert f'id="{tab_id}"' in bento_html
+    assert bento_html.count('<details class="cite-fold"') == 10
+    assert bento_result.verified == 1
 
     with pytest.raises(ValueError, match="Unsupported report theme"):
         render_html_report(result.payload, theme="unknown")  # type: ignore[arg-type]
@@ -630,6 +635,20 @@ def test_end_to_end_report_and_cli(
 
 
 def test_default_golden_baseline_is_the_committed_artifact() -> None:
+    assert DEFAULT_REPORT_THEME == "editorial"
+    assert len(
+        {
+            EDITORIAL_CHART_THEME.line,
+            EDITORIAL_CHART_THEME.envelope,
+            EDITORIAL_CHART_THEME.support,
+            EDITORIAL_CHART_THEME.resistance,
+            EDITORIAL_CHART_THEME.interval,
+            EDITORIAL_CHART_THEME.crowd,
+            EDITORIAL_CHART_THEME.actual_ok,
+            EDITORIAL_CHART_THEME.actual_miss,
+        }
+    ) == 8
+    assert EDITORIAL_CHART_THEME.forecast == EDITORIAL_CHART_THEME.interval
     assert DEFAULT_GOLDEN_EVAL_PATH.is_file()
     document = json.loads(DEFAULT_GOLDEN_EVAL_PATH.read_text(encoding="utf-8"))
     assert document["selected_model"]["model"] == "gemini-3.5-flash-lite"

@@ -593,7 +593,7 @@ def test_render_report_defaults_and_prints_summary(
     assert defaults.ablation_report == str(DEFAULT_REPORT_PATH)
     assert defaults.model_version == "v1"
     assert defaults.output.endswith("hengseng_report.html")
-    assert defaults.theme == "bento"
+    assert defaults.theme == "editorial"
 
     db_path = tmp_path / "render.duckdb"
     init_db(db_path).close()
