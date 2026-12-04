@@ -55,7 +55,12 @@ from .modeling.pipeline import (
     run_training_and_predictions,
     verify_prediction_ledger,
 )
-from .reporting import DEFAULT_HTML_REPORT_PATH, generate_report
+from .reporting import (
+    DEFAULT_HTML_REPORT_PATH,
+    DEFAULT_REPORT_THEME,
+    REPORT_THEMES,
+    generate_report,
+)
 from .storage.db import init_db
 from .time_utils import ensure_utc, utc_now
 from .universe import ASSETS
@@ -460,6 +465,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="v1",
         help="prediction_ledger model_version to render (default: v1).",
     )
+    render.add_argument(
+        "--theme",
+        choices=REPORT_THEMES,
+        default=DEFAULT_REPORT_THEME,
+        help=f"Visual report layout theme (default: {DEFAULT_REPORT_THEME}).",
+    )
     return parser
 
 
@@ -564,6 +575,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ablation_report_path=args.ablation_report,
                 output_path=args.output,
                 model_version=args.model_version,
+                theme=args.theme,
             )
             print(
                 f"[report] path={result.path} assets={result.assets} "

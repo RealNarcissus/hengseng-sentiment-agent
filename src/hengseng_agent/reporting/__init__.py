@@ -7,12 +7,22 @@ from .data import (
     ReportResult,
     build_report_payload,
 )
-from .html_report import DEFAULT_HTML_REPORT_PATH, generate_report, render_html_report
+from .html_report import (
+    DEFAULT_HTML_REPORT_PATH,
+    DEFAULT_REPORT_THEME,
+    REPORT_THEMES,
+    ReportTheme,
+    generate_report,
+    render_html_report,
+)
 
 __all__ = [
     "DEFAULT_GOLDEN_EVAL_PATH",
     "DEFAULT_HTML_REPORT_PATH",
+    "DEFAULT_REPORT_THEME",
     "MAX_CITATIONS_PER_ASSET",
+    "REPORT_THEMES",
+    "ReportTheme",
     "TRAJECTORY_BARS",
     "ReportResult",
     "build_report_payload",

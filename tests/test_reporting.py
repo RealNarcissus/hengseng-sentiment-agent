@@ -18,6 +18,7 @@ from hengseng_agent.config import get_settings
 from hengseng_agent.modeling.features import FEATURE_STAGES
 from hengseng_agent.reporting import (
     DEFAULT_HTML_REPORT_PATH,
+    REPORT_THEMES,
     build_report_payload,
     generate_report,
     render_html_report,
@@ -439,18 +440,18 @@ def test_html_escapes_untrusted_text_and_drops_unsafe_urls(env) -> None:
     )
 
     payload = _payload(conn, ablation_path)
-    html = render_html_report(payload)
-
-    assert "<script" not in html
-    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
-    assert "</script><img" not in html
-    assert "<img" not in html
-    assert "&lt;img src=x onerror=alert(2)&gt;" in html
-    assert 'href="javascript:' not in html
-    assert "javascript:alert(1)" not in html
-    assert 'href="https://example.com/a?x=1&amp;y=2"' in html
-    assert 'rel="noopener noreferrer"' in html
-    assert "&lt;b&gt;bold&lt;/b&gt;" in html
+    for theme in REPORT_THEMES:
+        html = render_html_report(payload, theme=theme)
+        assert "<script" not in html
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
+        assert "</script><img" not in html
+        assert "<img" not in html
+        assert "&lt;img src=x onerror=alert(2)&gt;" in html
+        assert 'href="javascript:' not in html
+        assert "javascript:alert(1)" not in html
+        assert 'href="https://example.com/a?x=1&amp;y=2"' in html
+        assert 'rel="noopener noreferrer"' in html
+        assert "&lt;b&gt;bold&lt;/b&gt;" in html
 
     hkex_citation = _asset(payload, "0700.HK")["citations"][0]
     assert hkex_citation["url"] is None
@@ -549,8 +550,8 @@ def test_end_to_end_report_and_cli(
     assert "<!DOCTYPE html>" in html
     assert "HKEX (5)" in html and "KRX (5)" in html
     assert "4-Stage Ablation" in html
-    assert "Telemetry &amp; Verification" in html
-    assert html.count("<svg") == 13
+    assert "Telemetry &amp; Ledger" in html
+    assert html.count('<svg class="chart"') == 15
     assert "Price MAPE" in html
     assert "<script" not in html
     assert "gemini-3.5-flash-lite" in html
@@ -561,12 +562,33 @@ def test_end_to_end_report_and_cli(
     assert "12 bps" in html
     assert "Verified" in html
     assert ">Pending</span>" in html
+    assert result.payload["settlement"]["verified_predictions"] == 1
+    assert result.payload["settlement"]["total_predictions"] == 40
 
     verified_asset = _asset(result.payload, "0700.HK")
     assert verified_asset["predictions"]["interaction"]["actual_price_next"] is not None
     assert verified_asset["predictions"]["interaction"]["verified_at"] is not None
     other = _asset(result.payload, "9988.HK")
     assert other["predictions"]["interaction"]["actual_price_next"] is None
+
+    # Editorial theme renders cleanly alongside Bento and shares payload invariants.
+    editorial_output = tmp_path / "editorial.html"
+    editorial_result = generate_report(
+        conn,
+        ablation_report_path=ablation_path,
+        output_path=editorial_output,
+        theme="editorial",
+    )
+    ed_html = editorial_output.read_text(encoding="utf-8")
+    assert "<!DOCTYPE html>" in ed_html
+    assert "<script" not in ed_html
+    assert ed_html.count('<svg class="chart"') == 15
+    assert "Quantitative Sentiment Brief" in ed_html
+    assert "4-Stage Ablation" in ed_html
+    assert editorial_result.verified == 1
+
+    with pytest.raises(ValueError, match="Unsupported report theme"):
+        render_html_report(result.payload, theme="unknown")  # type: ignore[arg-type]
 
     # CLI round trip against the same database.
     monkeypatch.setenv("DB_PATH", str(tmp_path / "report.duckdb"))
@@ -581,6 +603,8 @@ def test_end_to_end_report_and_cli(
                 str(tmp_path / "cli-report.html"),
                 "--model-version",
                 "v1",
+                "--theme",
+                "editorial",
             ]
         )
     finally:
@@ -609,14 +633,14 @@ def test_report_is_invariant_under_the_host_timezone(env) -> None:
         pytest.skip("time.tzset is unavailable on this platform")
     conn, ablation_path = env
     baseline = _payload(conn, ablation_path)
-    baseline_html = render_html_report(baseline)
+    baseline_html = {theme: render_html_report(baseline, theme=theme) for theme in REPORT_THEMES}
 
     original = os.environ.get("TZ")
     try:
         os.environ["TZ"] = "Asia/Seoul"
         time_module.tzset()
         shifted = _payload(conn, ablation_path)
-        shifted_html = render_html_report(shifted)
+        shifted_html = {theme: render_html_report(shifted, theme=theme) for theme in REPORT_THEMES}
     finally:
         if original is None:
             os.environ.pop("TZ", None)
@@ -829,14 +853,18 @@ def test_header_distinguishes_exchange_cutoffs_and_svg_edge_cases(env) -> None:
     # Make ablation cutoff strictly distinct from ticker cutoffs to test labeling.
     mutated["ablation"]["as_of_utc"] = (AS_OF + timedelta(hours=6)).isoformat()
 
-    rendered = render_html_report(mutated)
-    assert "Bar &amp; evidence cutoffs" in rendered
-    assert "ablation run cutoff" in rendered
-    assert "Causal as-of cutoff" not in rendered
-    match = re.search(r'<circle cx="[^"]+" cy="([^"]+)" r="4"', rendered)
-    assert match is not None
-    cy = float(match.group(1))
-    assert 0.0 <= cy <= 300.0
+    rendered_bento = render_html_report(mutated, theme="bento")
+    assert "Bar &amp; evidence cutoffs" in rendered_bento
+    assert "ablation run cutoff" in rendered_bento
+    assert "Causal as-of cutoff" not in rendered_bento
+    rendered_editorial = render_html_report(mutated, theme="editorial")
+    assert "ablation cutoff" in rendered_editorial
+
+    for rendered in (rendered_bento, rendered_editorial):
+        match = re.search(r'<circle cx="[^"]+" cy="([^"]+)" r="4\.2"', rendered)
+        assert match is not None
+        cy = float(match.group(1))
+        assert 0.0 <= cy <= 290.0
 
 
 def test_per_exchange_sorting_by_mentions_sentiment_and_causal_engagement(env) -> None:

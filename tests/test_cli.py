@@ -593,6 +593,7 @@ def test_render_report_defaults_and_prints_summary(
     assert defaults.ablation_report == str(DEFAULT_REPORT_PATH)
     assert defaults.model_version == "v1"
     assert defaults.output.endswith("hengseng_report.html")
+    assert defaults.theme == "bento"
 
     db_path = tmp_path / "render.duckdb"
     init_db(db_path).close()
@@ -624,6 +625,8 @@ def test_render_report_defaults_and_prints_summary(
                 str(output),
                 "--model-version",
                 "v2",
+                "--theme",
+                "editorial",
             ]
         )
     finally:
@@ -634,6 +637,7 @@ def test_render_report_defaults_and_prints_summary(
     assert captured["ablation_report_path"] == str(tmp_path / "ablation.json")
     assert captured["output_path"] == str(output)
     assert captured["model_version"] == "v2"
+    assert captured["theme"] == "editorial"
     assert (
         f"[report] path={output} assets=10 predictions=40 verified=2 citations=17"
         in out

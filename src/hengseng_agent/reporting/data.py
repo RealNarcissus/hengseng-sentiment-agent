@@ -756,6 +756,118 @@ def _live_telemetry(
     }
 
 
+def _settlement_summary(assets: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compute live verified scoreboard metrics across asset predictions."""
+    total_predictions = sum(len(asset["predictions"]) for asset in assets)
+    by_stage: dict[str, dict[str, Any]] = {}
+    verified_total = 0
+
+    for stage in FEATURE_STAGES:
+        rows = [
+            asset["predictions"][stage]
+            for asset in assets
+            if stage in asset["predictions"]
+        ]
+        settled = [
+            row
+            for row in rows
+            if row["verified_at"] is not None
+            and row["actual_price_next"] is not None
+            and row["actual_log_return"] is not None
+        ]
+        n_settled = len(settled)
+        if stage == FEATURE_STAGES[0]:
+            verified_total = 0
+        verified_total += n_settled
+
+        if not settled:
+            by_stage[stage] = {
+                "total": len(rows),
+                "verified": 0,
+                "sign_hits": 0,
+                "sign_total": 0,
+                "sign_accuracy": None,
+                "traded_hits": 0,
+                "traded_total": 0,
+                "traded_accuracy": None,
+                "pi_hits": 0,
+                "pi_total": 0,
+                "pi_coverage": None,
+                "rmse": None,
+                "zero_rmse": None,
+                "price_mape_pct": None,
+                "zero_mape_pct": None,
+                "ew_gross_return": None,
+            }
+            continue
+
+        sq_errors: list[float] = []
+        zero_sq: list[float] = []
+        mape_terms: list[float] = []
+        zero_mape_terms: list[float] = []
+        gross_returns: list[float] = []
+        sign_hits = 0
+        sign_total = 0
+        traded_hits = 0
+        traded_total = 0
+        pi_hits = 0
+        pi_total = 0
+
+        for row in settled:
+            pred_r = float(row["pred_log_return"])
+            act_r = float(row["actual_log_return"])
+            act_p = float(row["actual_price_next"])
+            sq_errors.append((act_r - pred_r) ** 2)
+            zero_sq.append(act_r ** 2)
+            mape_terms.append(abs(math.expm1(pred_r - act_r)) * 100.0)
+            zero_mape_terms.append(abs(math.expm1(-act_r)) * 100.0)
+            if pred_r != 0.0 and act_r != 0.0:
+                sign_total += 1
+                if (pred_r > 0.0 and act_r > 0.0) or (pred_r < 0.0 and act_r < 0.0):
+                    sign_hits += 1
+            side = str(row["position_side"])
+            if side in ("long", "short"):
+                traded_total += 1
+                if (side == "long" and act_r > 0.0) or (side == "short" and act_r < 0.0):
+                    traded_hits += 1
+                pos = 1.0 if side == "long" else -1.0
+            else:
+                pos = 0.0
+            gross_returns.append(pos * math.expm1(act_r))
+            lo = row.get("pred_lower")
+            hi = row.get("pred_upper")
+            if lo is not None and hi is not None:
+                pi_total += 1
+                if float(lo) <= act_p <= float(hi):
+                    pi_hits += 1
+
+        by_stage[stage] = {
+            "total": len(rows),
+            "verified": n_settled,
+            "sign_hits": sign_hits,
+            "sign_total": sign_total,
+            "sign_accuracy": (sign_hits / sign_total) if sign_total else None,
+            "traded_hits": traded_hits,
+            "traded_total": traded_total,
+            "traded_accuracy": (traded_hits / traded_total) if traded_total else None,
+            "pi_hits": pi_hits,
+            "pi_total": pi_total,
+            "pi_coverage": (pi_hits / pi_total) if pi_total else None,
+            "rmse": math.sqrt(sum(sq_errors) / n_settled),
+            "zero_rmse": math.sqrt(sum(zero_sq) / n_settled),
+            "price_mape_pct": sum(mape_terms) / n_settled,
+            "zero_mape_pct": sum(zero_mape_terms) / n_settled,
+            "ew_gross_return": sum(gross_returns) / n_settled,
+        }
+
+    return {
+        "total_predictions": total_predictions,
+        "verified_predictions": verified_total,
+        "pending_predictions": total_predictions - verified_total,
+        "by_stage": by_stage,
+    }
+
+
 def _telemetry(
     conn: duckdb.DuckDBPyConnection,
     golden: dict[str, Any],
@@ -956,6 +1068,7 @@ def build_report_payload(
         "assets": assets,
         "ablation": _ablation_summary(ablation, len(assets)),
         "telemetry": _telemetry(conn, golden, model_version),
+        "settlement": _settlement_summary(assets),
     }
 
 

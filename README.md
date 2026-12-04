@@ -47,7 +47,7 @@ flowchart LR
 
     subgraph S5["5. Settlement and Offline Reporting"]
         LED --> VER["verify-predictions (Realized 1h Close)"]
-        ABL --> RPT["CSS-Only HTML Report (13 Inline SVGs)"]
+        ABL --> RPT["CSS-Only HTML Reports (Bento and Editorial, 15 SVG Charts)"]
         LED --> RPT
         OK --> RPT
     end
@@ -171,39 +171,48 @@ Combining `1,064` `raw_posts` (`796` Naver, `219` Telegram, `49` LIHKG) and `153
 - **Stage 4 Gains Within Window & Cross-Exchange Split-Gain Signal:** Inside `matched_sentiment`, adding multilingual sentiment and interaction features reduces pooled OOS `Price MAPE` from `0.9347%` (`price_tech`) to **`0.9108%`** (`interaction`), lowers RMSE from `0.014218` to **`0.014086`**, and lifts directional accuracy from `41.0%` to **`45.4%`** (`49.3%` on HKEX). LightGBM split-gain importance in `interaction` ranks cross-exchange spillover `other_exchange_sent_24h` (`11.73%`) and peer consensus `exchange_peer_sent_24h` (`8.79%`) right behind `session_progress` (`15.73%`).
 - **Per-Exchange Regime Contrast (`full_history`):** On HKEX (`n=1,075`), `price_tech` records `+0.68` Net Sharpe (`+2.1%` net return, `54.6%` dir. acc., `IC = +0.078`, `p = 0.011`) and `sr_enhanced` achieves `56.3%` dir. acc., `IC = +0.095` (`p = 0.002`), and `+3.46` Gross Sharpe (`-0.19` Net SR), whereas KRX (`n=900`) exhibits negative OOS IC (`-0.096` / `-0.082`) and drives the pooled drawdown (`-32.1%` / `-36.3%`).
 
-### Forward Verification Ledger (`2026-12-04` Open Target Bars)
+### Forward Verification Ledger & Live Settlement (`2026-12-04` Open Target Bars)
 
-The pipeline wrote **`40` immutable pending forecasts** (`10` tickers × `4` model stages, `model_version="v1"`, `0/40` verified as of `2026-12-03`) ahead of the `2026-12-04` market opens. Stage-4 (`interaction`) forecasts:
+The `40` forecasts written ahead of the `2026-12-04` open (`10` tickers × `4` model stages, `model_version="v1"`) were reconciled against realized opening `1h` bars via `hengseng ingest-market && hengseng verify-predictions` (`40 / 40 Verified`).
 
-| Exchange | Symbol | `as_of_close_utc` | `target_bar_open_utc` | Spot | `P̂_{n+1}` (`Δ`) | `80%` Prediction Interval | Signal & Size |
-| --- | --- | --- | --- | ---: | --- | --- | --- |
-| HKEX | `0700.HK` | `2026-12-03 08:10Z` | `2026-12-04 01:30Z` | `341.80` HKD | `342.14` (`+0.10%`) | `336.09 – 348.30` | `long 0.12` |
-| HKEX | `0981.HK` | `2026-12-03 08:10Z` | `2026-12-04 01:30Z` | `53.25` HKD | `53.38` (`+0.25%`) | `52.44 – 54.35` | `long 0.21` |
-| HKEX | `1810.HK` | `2026-12-03 08:10Z` | `2026-12-04 01:30Z` | `24.44` HKD | `24.57` (`+0.52%`) | `24.13 – 25.01` | `long 0.47` |
-| HKEX | `3690.HK` | `2026-12-03 08:10Z` | `2026-12-04 01:30Z` | `64.95` HKD | `64.97` (`+0.03%`) | `63.82 – 66.14` | `flat 0.00` |
-| HKEX | `9988.HK` | `2026-12-03 08:10Z` | `2026-12-04 01:30Z` | `86.20` HKD | `85.81` (`-0.46%`) | `84.29 – 87.35` | `short 0.66` |
-| KRX | `000660.KS` | `2026-12-03 06:00Z` | `2026-12-04 00:00Z` | `1,328,000` KRW | `1,343,862` (`+1.19%`) | `1,320,105 – 1,368,047` | `long 0.48` |
-| KRX | `005380.KS` | `2026-12-03 06:00Z` | `2026-12-04 00:00Z` | `280,250` KRW | `279,792` (`-0.16%`) | `274,846 – 284,828` | `short 0.17` |
-| KRX | `005930.KS` | `2026-12-03 06:00Z` | `2026-12-04 00:00Z` | `199,200` KRW | `200,318` (`+0.56%`) | `196,777 – 203,923` | `long 0.40` |
-| KRX | `035420.KS` | `2026-12-03 06:00Z` | `2026-12-04 00:00Z` | `169,600` KRW | `170,305` (`+0.42%`) | `167,295 – 173,370` | `long 0.83` |
-| KRX | `373220.KS` | `2026-12-03 06:00Z` | `2026-12-04 00:00Z` | `326,000` KRW | `328,105` (`+0.64%`) | `322,304 – 334,010` | `long 1.00` |
+**Live 4-Stage Settlement Scoreboard (`N = 10` target bars per stage; zero-return baseline `RMSE = 0.027336`, `Price MAPE = 1.7752%`):**
 
-Once the exact `1h` target bars close, settle and re-render the ledger idempotently with:
+| Stage | Verified | Sign Acc. | Active Hits | `80%` PI Cov. | RMSE | Price MAPE | EW Gross Return |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `price_tech` | `10/10` | `6/10` (`60%`) | `5/9` | `7/10` (`70%`) | `0.025281` | `1.7533%` | **`+1.155%`** |
+| `sr_enhanced` | `10/10` | `6/10` (`60%`) | `5/9` | `7/10` (`70%`) | `0.025357` | `1.8094%` | `+1.052%` |
+| `sentiment` | `10/10` | `5/10` (`50%`) | `4/7` | **`8/10`** (`80%`) | `0.025198` | **`1.7450%`** | `+0.909%` |
+| `interaction` | `10/10` | `3/10` (`30%`) | `3/9` | `7/10` (`70%`) | **`0.024151`** | `1.7785%` | `+0.840%` |
 
-```bash
-hengseng ingest-market
-hengseng verify-predictions
-hengseng render-report
-```
+Every stage outperformed the zero-return `RMSE` baseline and produced positive equal-weight unlevered gross returns across the 10-ticker cross-section; `sentiment` achieved exact empirical `80%` interval calibration (`8/10`) and lowest `Price MAPE` (`1.7450%`), while `interaction` achieved the lowest overall `RMSE` (`0.024151`).
+
+**Stage-4 (`interaction`) Settled Ticker Outcomes:**
+
+| Exchange | Symbol | Target Open (UTC) | Spot (`12-03`) | `P̂_{n+1}` (`Δ`) | `80%` PI | Actual Close (`Log Ret`) | Signal & In-PI |
+| --- | --- | --- | ---: | --- | --- | ---: | --- |
+| HKEX | `0700.HK` | `2026-12-04 01:30Z` | `341.80` HKD | `342.14` (`+0.10%`) | `336.09 – 348.30` | `340.80` (`-0.29%`) | `long 0.12` · `In PI` |
+| HKEX | `0981.HK` | `2026-12-04 01:30Z` | `53.25` HKD | `53.38` (`+0.25%`) | `52.44 – 54.35` | `52.95` (`-0.56%`) | `long 0.21` · `In PI` |
+| HKEX | `1810.HK` | `2026-12-04 01:30Z` | `24.44` HKD | `24.57` (`+0.52%`) | `24.13 – 25.01` | `24.28` (`-0.66%`) | `long 0.47` · `In PI` |
+| HKEX | `3690.HK` | `2026-12-04 01:30Z` | `64.95` HKD | `64.97` (`+0.03%`) | `63.82 – 66.14` | `64.20` (`-1.16%`) | `flat 0.00` · `In PI` |
+| HKEX | `9988.HK` | `2026-12-04 01:30Z` | `86.20` HKD | `85.81` (`-0.46%`) | `84.29 – 87.35` | `85.35` (`-0.99%`) | `short 0.66` · **Hit** · `In PI` |
+| KRX | `000660.KS` | `2026-12-04 00:00Z` | `1,328,000` KRW | `1,343,862` (`+1.19%`) | `1,320,105 – 1,368,047` | `1,420,000` (`+6.70%`) | `long 0.48` · **Hit** |
+| KRX | `005380.KS` | `2026-12-04 00:00Z` | `280,250` KRW | `279,792` (`-0.16%`) | `274,846 – 284,828` | `285,000` (`+1.68%`) | `short 0.17` |
+| KRX | `005930.KS` | `2026-12-04 00:00Z` | `199,200` KRW | `200,318` (`+0.56%`) | `196,777 – 203,923` | `209,000` (`+4.80%`) | `long 0.40` · **Hit** |
+| KRX | `035420.KS` | `2026-12-04 00:00Z` | `169,600` KRW | `170,305` (`+0.42%`) | `167,295 – 173,370` | `168,300` (`-0.77%`) | `long 0.83` · `In PI` |
+| KRX | `373220.KS` | `2026-12-04 00:00Z` | `326,000` KRW | `328,105` (`+0.64%`) | `322,304 – 334,010` | `324,500` (`-0.46%`) | `long 1.00` · `In PI` |
 
 ---
 
-## Standalone Visual Report (`data/hengseng_report.html` / `docs/report_preview.html`)
+## Standalone Visual Reports (`bento` & `editorial`)
 
-`render-report` builds a completely self-contained HTML artifact (`185,529` bytes, `13` inline server-rendered SVGs, zero external CSS/CDN assets, zero `<script>` tags) that opens safely via `file://`. A frozen `2026-12-03` snapshot is checked into [`docs/report_preview.html`](docs/report_preview.html) for immediate browser inspection.
+`hengseng render-report` supports two bespoke, completely offline CSS-only layouts sharing the validated payload ([`reporting/data.py`](src/hengseng_agent/reporting/data.py)), SVG primitives ([`reporting/html_common.py`](src/hengseng_agent/reporting/html_common.py)), and XSS sanitization (`html.escape` + `http(s)`-only URL filtering, zero `<script>` tags, zero external CDN/font dependencies):
 
-- **CSS-Only Tab Navigation:** Four views driven by `<input type="radio">` tabs (`HKEX (5)`, `KRX (5)`, `4-Stage Ablation`, `Telemetry & Verification`) plus `<details>` collapsibles for full ranked S/R tables.
-- **Server-Sorted Exchange Leaderboards:** Within each exchange, assets are ranked server-side by `(-relevant_social_signals, -abs(weighted_sentiment_score), -weighted_sentiment_score, symbol)`, paired with SVG mention/consensus bars, causal engagement metrics (`scraped_at <= as_of_close_utc`), `40`-bar OHLCV price charts with S1/R1/PI overlays, crowd price markers, and top-`5` grounded citations (all text HTML-escaped; links filtered to `http(s)`).
+| Theme (`--theme`) | Artifact | Visual Architecture | Highlights |
+| --- | --- | --- | --- |
+| **`bento`** *(Default)* | [`docs/report_bento.html`](docs/report_bento.html) · [`docs/report_preview.html`](docs/report_preview.html) (`219,858` B) | Alabaster `#F4F5F7` canvas, hairline Bento cards, Obsidian & Volt-Lime `#A3EB58` accents, `8/4` asymmetric grid | Rounded-track conviction hero chart with Lime peak callout, platform signal-mix donut (`907` retained), compact 4-stage ladder, `15` inline SVG charts |
+| **`editorial`** | [`docs/report_editorial.html`](docs/report_editorial.html) (`219,504` B) | Persistent Charcoal `#14181F` index rail + crisp white paper body, Emerald `#0B7A4B` & Coral `#EA632C` polarity | Split-capsule bidirectional forecast vs. realized return chart, `5/7` Telemetry Audit & OOS MAPE progression curve, `15` inline SVG charts |
+
+- **Zero-JS CSS Filtering & Ranking:** Both layouts provide an interactive CSS `<input type="radio">` scope filter (`All (10)` | `HKEX (5)` | `KRX (5)`) filtering market leaderboards, per-ticker trajectory dossiers, catalyst tables, and ledger rows. Assets are server-sorted per exchange by `(-relevant_social_signals, -abs(weighted_sentiment_score), -weighted_sentiment_score, symbol)`, displaying causal engagement (`scraped_at <= as_of_close_utc`), `40`-bar S1/R1/PI charts with verified outcome diamonds, collapsible full S/R tables, and top-`5` grounded citations.
 
 ---
 
@@ -244,7 +253,7 @@ Configuration variables (`.env` / `Settings` in `src/hengseng_agent/config.py`):
 | `hengseng extract-signals [--batch-size 16] [--max-concurrency 3] [--prompt-version v1]` | Run resumable micro-batched LLM extraction on un-extracted items |
 | `hengseng train-predict [--cost-bps 12] [--folds 4] [--output data/slice4_ablation.json]` | Evaluate `full_history` & `matched_sentiment` ablations and write `prediction_ledger` |
 | `hengseng verify-predictions` | Reconcile pending `prediction_ledger` rows against realized `1h` closes |
-| `hengseng render-report [--ablation-report PATH] [--output PATH]` | Render standalone CSS-only HTML report (`data/hengseng_report.html` by default) |
+| `hengseng render-report [--theme bento\|editorial] [--ablation-report PATH] [--output PATH]` | Render standalone CSS-only HTML report (`bento` or `editorial` theme; `data/hengseng_report.html` by default) |
 | `python -m tests.eval_extraction [--model MODEL] [--json]` | Run the `36`-item live golden evaluation (`dev` vs `held_out`) |
 
 ### Verification Suite (`pytest`)
