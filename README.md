@@ -7,7 +7,20 @@
 
 **Cross-Exchange Multilingual Sentiment & Causal Next-Bar Price Prediction Engine for HKEX & KRX Equities**
 
-`hengseng-agent` is a zero-lookahead, deterministic quantitative research and forecasting pipeline that transforms bilingual social discourse (Cantonese/Chinese LIHKG forums, Korean Naver Finance boards, multi-market Telegram channels), multilingual web news (Exa), and multi-horizon market microstructure (`yfinance`) into causal hourly return forecasts, calibrated `80%` prediction intervals, volatility-scaled trading signals, and a self-contained analytical dashboard across ten flagship HKEX and KRX stocks.
+---
+
+## TL;DR
+
+**What it does:** Zero-lookahead Python + DuckDB pipeline ingesting `1h`/`1d` OHLCV bars (`yfinance`), multilingual social threads (`Apify` LIHKG, Naver, Telegram), and news (`Exa`) to compute causal 3-method support/resistance, schema-enforced LLM sentiment, and next-bar return forecasts across `10` HKEX & KRX stocks.
+
+```bash
+hengseng ingest-all && hengseng extract-signals && hengseng train-predict && hengseng verify-predictions && hengseng render-report
+```
+
+- **Ablation (`matched_sentiment`, `n=290` / ~5 days):** No OOS predictive edge was found—all 4 stages trail zero-return drift on `RMSE` (`0.01409–0.01426` vs. `0.01322`) and `Price MAPE` (`0.91–0.93%` vs. `0.81%`), with `40.2%–45.4%` direction accuracy, `-0.14` IC, and negative net Sharpe under `12 bps` hourly costs.
+- **Live Dec 4 Settlement (`40/40 Verified`):** Reconciling `10` correlated opening bars × `4` stages validates immutable forward ledger settlement (`S4 RMSE 0.02415`, `S3 8/10 80% PI`) as an operational check, not statistical proof of alpha.
+- **Golden Eval (`v1`, `n=36`):** Held-out LLM extraction (`n=12`) is weaker than `dev` (`n=24`) at `66.7%` direction and `58.3%` off-topic accuracy vs. `95.8%`, directly motivating the `relevance_confidence >= 0.5` gate.
+- **Caveats:** Social coverage is sparse on HKEX (`90` HKEX vs. `974` KRX raw posts), and `data/hengseng.duckdb` is gitignored so live re-runs pull fresh windows while offline `pytest` verifies invariants deterministically.
 
 ---
 
@@ -113,9 +126,11 @@ Evaluated across `36` real HKEX/KRX posts (`tests/fixtures/golden_eval_items.jso
 | --- | --- | ---: | ---: | ---: | ---: | --- |
 | **`gemini-3.5-flash-lite`** *(Selected)* | Overall (`36`) | **100.0%** (`36/36`) | — | — | — | Deterministic schema adherence across all batches |
 | `gemini-3.5-flash-lite` *(Selected)* | Dev (`24`) | **100.0%** (`24/24`) | **95.8%** (`23/24`) | **95.8%** (`23/24`) | **92.3%** (`12/13`) | Accurate Cantonese/Korean target & slang extraction |
-| `gemini-3.5-flash-lite` *(Selected)* | Held-out (`12`) | **100.0%** (`12/12`) | **66.7%** (`8/12`) | **58.3%** (`7/12`) | — | Clean generalization baseline after prompt freeze |
+| `gemini-3.5-flash-lite` *(Selected)* | Held-out (`12`) | **100.0%** (`12/12`) | **66.7%** (`8/12`) | **58.3%** (`7/12`) | — | Substantially weaker than `dev` (`95.8%`) after prompt freeze |
 | `gemini-3-flash-preview` *(Compared)* | Overall / Dev / Held-out | 77.8% (`28/36`) | Dev `62.5%` (`15/24`) · Held-out `66.7%` (`8/12`) | Held-out `83.3%` (`10/12`) | — | `291.88s` latency; hit `503`/`length` failures (`11,091` prompt / `2,294` completion tokens) |
 | `gemini-3.8-flash` *(Unavailable)* | — | N/A | — | — | — | HTTP `503 Service Unavailable` during eval |
+
+Held-out performance (`66.7%` direction and `58.3%` off-topic accuracy on `n=12`) is materially weaker than `dev` (`95.8%`), directly motivating both the conservative `relevance_confidence >= 0.5` gate downstream and future expansion of human-labeled held-out benchmarks.
 
 ### Live Corpus Recovery & Relevance Gating (`data/hengseng.duckdb`)
 
@@ -172,15 +187,15 @@ Combining `1,064` `raw_posts` (`796` Naver, `219` Telegram, `49` LIHKG) and `153
 | `matched_sentiment` | `interaction` | `290` | **`0.014086`** *(`0.013217`)* | **`0.9108%`** *(`0.8127%`)* | **`45.4%`** | `-0.142` (`0.016`) | `-12.38` | `-17.80` | `-9.8%` |
 
 **Key Empirical Findings (`data/slice4_ablation.json`):**
-- **Honest Accounting of Negative 1h Net Sharpe:** On the short `290`-row (`~5` trading day) `matched_sentiment` window, hourly turnover (`0.46–0.61` per bar) penalized at `12 bps` one-way overwhelms `1`-hour return predictability—and zero-return drift remains hard to beat on `RMSE`/`Price MAPE` over short windows. All negative Sharpe ratios and sub-50% OOS directional accuracies in that regime are surfaced verbatim without post-hoc threshold tuning.
-- **Stage 4 Gains Within Window & Cross-Exchange Split-Gain Signal:** Inside `matched_sentiment`, adding multilingual sentiment and interaction features reduces pooled OOS `Price MAPE` from `0.9347%` (`price_tech`) to **`0.9108%`** (`interaction`), lowers RMSE from `0.014218` to **`0.014086`**, and lifts directional accuracy from `41.0%` to **`45.4%`** (`49.3%` on HKEX). LightGBM split-gain importance in `interaction` ranks cross-exchange spillover `other_exchange_sent_24h` (`11.73%`) and peer consensus `exchange_peer_sent_24h` (`8.79%`) right behind `session_progress` (`15.73%`).
-- **Per-Exchange Regime Contrast (`full_history`):** On HKEX (`n=1,075`), `price_tech` records `+0.68` Net Sharpe (`+2.1%` net return, `54.6%` dir. acc., `IC = +0.078`, `p = 0.011`) and `sr_enhanced` achieves `56.3%` dir. acc., `IC = +0.095` (`p = 0.002`), and `+3.46` Gross Sharpe (`-0.19` Net SR), whereas KRX (`n=900`) exhibits negative OOS IC (`-0.096` / `-0.082`) and drives the pooled drawdown (`-32.1%` / `-36.3%`).
+- **No Out-of-Sample Predictive Edge (`matched_sentiment`, `n=290`):** No out-of-sample predictive edge was found in the ~5-day matched sentiment window (`n=290`): every stage trails the zero-return baseline on `RMSE` (`0.01409–0.01426` vs. `0.01322`) and `Price MAPE` (`0.91–0.93%` vs. `0.81%`), with `40.2%–45.4%` direction accuracy, `-0.14` IC, and negative net Sharpe (`-12.45` to `-19.38`) under `12 bps` hourly costs.
+- **Relative Stage-4 vs. Stage-1 Delta & Split Gains:** Purely relative to Stage 1 (`price_tech`, `0.9347%` MAPE, `0.014218` RMSE, `41.0%` dir. acc.), Stage 4 (`interaction`) narrows matched-window error to `0.9108%` MAPE / `0.014086` RMSE and `45.4%` dir. acc. (`49.3%` on HKEX), with LightGBM assigning split-gain share to `other_exchange_sent_24h` (`11.73%`) and `exchange_peer_sent_24h` (`8.79%`) behind `session_progress` (`15.73%`), without overturning negative overall risk-adjusted performance.
+- **Full-History Null Pooled Result & Exploratory HKEX Subgroup (`n=1,975`):** Pooled multi-month technical IC is effectively null (`-0.007`, `p = 0.757` for `price_tech`; `+0.004`, `p = 0.864` for `sr_enhanced`) with negative net Sharpe (`-4.74` / `-6.40`). An **exploratory post-hoc subgroup observation (uncorrected for multiple testing)** shows positive HKEX technical IC (`+0.078`, `p = 0.011`; `+0.095`, `p = 0.002`; `+0.68` / `-0.19` Net SR, `n=1,075`) offset by negative KRX IC (`-0.096` / `-0.082`, `n=900`) and `-32.1%` / `-36.3%` pooled max drawdown.
 
 ### Forward Verification Ledger & Live Settlement (`2026-12-04` Open Target Bars)
 
-The `40` forecasts written ahead of the `2026-12-04` open (`10` tickers × `4` model stages, `model_version="v1"`) were reconciled against realized opening `1h` bars via `hengseng ingest-market && hengseng verify-predictions` (`40 / 40 Verified`).
+The `40` forecasts written ahead of the `2026-12-04` open (`10` tickers × `4` model stages, `model_version="v1"`) were reconciled against realized opening `1h` bars via `hengseng ingest-market && hengseng verify-predictions` (`40 / 40 Verified`). Ten correlated bars from a single market open are statistical noise—beating zero-return `RMSE` or posting a positive equal-weight return is **not evidence of alpha**; this scoreboard verifies the immutable forward-settlement pipeline end-to-end.
 
-**Live 4-Stage Settlement Scoreboard (`N = 10` target bars per stage; zero-return baseline `RMSE = 0.027336`, `Price MAPE = 1.7752%`):**
+**Live 4-Stage Settlement Scoreboard (`N = 10` correlated target bars per stage; zero-return baseline `RMSE = 0.027336`, `Price MAPE = 1.7752%`):**
 
 | Stage | Verified | Sign Acc. | Active Hits | `80%` PI Cov. | RMSE | Price MAPE | EW Gross Return |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -189,7 +204,7 @@ The `40` forecasts written ahead of the `2026-12-04` open (`10` tickers × `4` m
 | `sentiment` | `10/10` | `5/10` (`50%`) | `4/7` | **`8/10`** (`80%`) | `0.025198` | **`1.7450%`** | `+0.909%` |
 | `interaction` | `10/10` | `3/10` (`30%`) | `3/9` | `7/10` (`70%`) | **`0.024151`** | `1.7785%` | `+0.840%` |
 
-Every stage outperformed the zero-return `RMSE` baseline and produced positive equal-weight unlevered gross returns across the 10-ticker cross-section; `sentiment` achieved exact empirical `80%` interval calibration (`8/10`) and lowest `Price MAPE` (`1.7450%`), while `interaction` achieved the lowest overall `RMSE` (`0.024151`). Because squared error weights large surprises quadratically, Stage 4 (`interaction`) led on `RMSE` despite `3/10` sign accuracy by accurately capturing the two largest KRX tail rallies (`000660.KS` `+6.93%` and `005930.KS` `+4.92%`) alongside `9988.HK` (`-0.99%`), while its misses were small sub-`1%` moves inside the `80%` prediction interval.
+On this single open, `sentiment` hit exact `8/10` (`80%`) interval coverage and lowest `Price MAPE` (`1.7450%`), while `interaction` posted the lowest `RMSE` (`0.024151`) despite `3/10` sign accuracy purely because squared error weights tail moves quadratically and Stage 4 captured the two largest KRX tail rallies (`000660.KS` `+6.93%` and `005930.KS` `+4.92%`) plus `9988.HK` (`-0.99%`), while its misses were smaller sub-`1%` moves inside the `80%` PI.
 
 **Stage-4 (`interaction`) Settled Ticker Outcomes:**
 
@@ -210,7 +225,7 @@ Every stage outperformed the zero-return `RMSE` baseline and produced positive e
 
 ## Standalone Visual Report
 
-`hengseng render-report` defaults to the **`editorial`** brief theme (`--theme editorial`, outputting `data/hengseng_report.html`, published in [`docs/report_preview.html`](docs/report_preview.html), `229,198` B; alternate `--theme bento` can also be rendered via CLI). The report renderer shares one validated payload ([`reporting/data.py`](src/hengseng_agent/reporting/data.py)), SVG primitives ([`reporting/html_common.py`](src/hengseng_agent/reporting/html_common.py)), and XSS safeguards (`html.escape`, `http(s)`-only URL filtering, `0` `<script>` tags, zero external CDNs/fonts).
+`hengseng render-report` defaults to the **`editorial`** brief theme (`--theme editorial`, outputting `data/hengseng_report.html`, published in [`docs/report_preview.html`](docs/report_preview.html), `229,221` B; alternate `--theme bento` can also be rendered via CLI). The report renderer shares one validated payload ([`reporting/data.py`](src/hengseng_agent/reporting/data.py)), SVG primitives ([`reporting/html_common.py`](src/hengseng_agent/reporting/html_common.py)), and XSS safeguards (`html.escape`, `http(s)`-only URL filtering, `0` `<script>` tags, zero external CDNs/fonts).
 
 > **Viewing Locally & Live Preview:** GitHub previews `.html` files as raw source code. Open the live hosted report on GitHub Pages ([`https://realnarcissus.github.io/hengseng-sentiment-agent/report_preview.html`](https://realnarcissus.github.io/hengseng-sentiment-agent/report_preview.html)), or download [`docs/report_preview.html`](docs/report_preview.html) and open it locally in any browser to switch across all 5 pure-CSS views (`Executive Brief`, `HKEX (5) & KRX (5)`, `4-Stage Ablation`, `Sentiment Drivers`, `Telemetry & Ledger`), filter exchanges (`All / HKEX / KRX`), and expand per-ticker S/R and grounded citation drawers.
 
@@ -276,6 +291,20 @@ Configuration variables (`.env` / `Settings` in `src/hengseng_agent/config.py`):
 | `LLM_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta/openai/` | OpenAI-compatible inference base URL |
 | `LLM_MODEL` | `gemini-3.5-flash-lite` | Structured extraction model identifier |
 | `DB_PATH` | `data/hengseng.duckdb` | DuckDB database file path |
+
+### Reproduce End-to-End
+
+Run the five-stage live pipeline in order after configuring `.env`:
+
+```bash
+hengseng ingest-all
+hengseng extract-signals
+hengseng train-predict
+hengseng verify-predictions   # run after target 1h bars close
+hengseng render-report
+```
+
+`data/hengseng.duckdb` is gitignored, so live re-runs query fresh market, social, and news windows from live APIs rather than replaying the snapshot captured in the tables above; `pytest` deterministically verifies all offline causality, masking, and schema invariants.
 
 ### CLI Workflows (`hengseng` or `python -m hengseng_agent.cli`)
 

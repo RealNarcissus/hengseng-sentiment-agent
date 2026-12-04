@@ -495,22 +495,23 @@ def render_editorial_report(payload: dict[str, Any]) -> str:
     is_settled = verified_preds > 0
     s4_settle = settlement["by_stage"]["interaction"]
     matched = ablation["regimes"]["matched_sentiment"]
-    matched_s1 = matched["price_tech"]["metrics"]["pooled"]
     matched_s4 = matched["interaction"]["metrics"]["pooled"]
 
+    zero_mape = fmt_metric("price_mape_pct", matched_s4["zero_baseline_mape_pct"])
     if is_settled:
         verdict = (
-            f"Stage 4 interaction lowers matched OOS Price MAPE from {fmt_metric('price_mape_pct', matched_s1['price_mape_pct'])} "
-            f"to {fmt_metric('price_mape_pct', matched_s4['price_mape_pct'])} (n={matched_s4['n_rows']}, net SR "
-            f"{fmt_metric('net_sharpe', matched_s4['net_sharpe'])} at {ablation['cost_bps']:g} bps), while live Dec 4 open "
-            f"settlement ({verified_preds}/{total_preds} verified) records RMSE {fmt_number(s4_settle['rmse'], 5)} "
-            f"vs {fmt_number(s4_settle['zero_rmse'], 5)} zero baseline and {fmt_percent(s4_settle['ew_gross_return'], 2, signed=True)} EW gross."
+            f"No OOS predictive edge over zero-return drift across {matched_s4['n_rows']} matched rows "
+            f"(S4 MAPE {fmt_metric('price_mape_pct', matched_s4['price_mape_pct'])} vs {zero_mape} zero baseline, "
+            f"net SR {fmt_metric('net_sharpe', matched_s4['net_sharpe'])} at {ablation['cost_bps']:g} bps); "
+            f"{verified_preds}/{total_preds} forward open forecasts settled as a live pipeline check "
+            f"(S4 RMSE {fmt_number(s4_settle['rmse'], 5)} vs {fmt_number(s4_settle['zero_rmse'], 5)}, "
+            f"{fmt_percent(s4_settle['ew_gross_return'], 2, signed=True)} EW gross)."
         )
     else:
         verdict = (
-            f"Stage 4 interaction lowers matched OOS Price MAPE from {fmt_metric('price_mape_pct', matched_s1['price_mape_pct'])} "
-            f"to {fmt_metric('price_mape_pct', matched_s4['price_mape_pct'])} across {matched_s4['n_rows']} causal OOS rows "
-            f"({ablation['cost_bps']:g} bps turnover costs); {total_preds} forward forecasts await bar close."
+            f"No OOS predictive edge over zero-return drift across {matched_s4['n_rows']} matched rows "
+            f"(S4 MAPE {fmt_metric('price_mape_pct', matched_s4['price_mape_pct'])} vs {zero_mape} zero baseline at "
+            f"{ablation['cost_bps']:g} bps turnover costs); {total_preds} forward forecasts await bar close."
         )
 
     stage_tiles: list[str] = []
