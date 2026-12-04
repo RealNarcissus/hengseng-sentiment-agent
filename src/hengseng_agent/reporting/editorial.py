@@ -1,10 +1,8 @@
 """Institutional Editorial Brief layout (theme="editorial").
 
-Inspired by institutional financial print briefs: persistent dark charcoal
-index sidebar (#14181F) paired with a crisp white editorial paper canvas
-(#FFFFFF), coral/emerald semantic polarity (#EA632C / #0B7A4B), a split-capsule
-bidirectional return chart, 4-stage ablation progression curve, and clean
-hairline tables with zero external CDN dependencies or scripts.
+Persistent charcoal left navigation rail (#14181F) controlling pure-CSS
+single-view panels over a crisp white editorial canvas (#FFFFFF): Executive
+Brief, HKEX & KRX, 4-Stage Ablation, Sentiment Drivers, and Eval & Ledger.
 """
 
 from __future__ import annotations
@@ -15,7 +13,6 @@ from typing import Any
 from .data import METRIC_SCOPES
 from .html_common import (
     SCOPE_LABELS,
-    STAGE_LABELS,
     ChartTheme,
     collect_top_drivers,
     esc,
@@ -24,7 +21,6 @@ from .html_common import (
     fmt_metric,
     fmt_number,
     fmt_percent,
-    fmt_price,
     fmt_utc,
     icon_svg,
     render_ablation_table,
@@ -67,14 +63,13 @@ EDITORIAL_CHART_THEME = ChartTheme(
 
 EDITORIAL_CSS = """
 :root{
-  --rail:#14181F;--rail-text:#E5E9F0;--rail-muted:#8E97A4;
+  --rail:#14181F;--rail-text:#E5E9F0;--rail-muted:#A3ACB9;
   --paper:#FFFFFF;--subtle:#F7F8FA;--border:#E5E7EB;
   --ink:#14181F;--muted:#6B7280;
   --emerald:#0B7A4B;--emerald-bright:#16B877;--emerald-tint:#E6F8F0;
   --coral:#EA632C;--coral-ink:#B84214;--coral-tint:#FDECE6;
 }
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
 body{
   margin:0;background:var(--paper);color:var(--ink);
   font-family:"Inter","Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
@@ -85,13 +80,13 @@ a:hover{text-decoration:underline}
 .mono{font-family:"JetBrains Mono","SFMono-Regular",ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
 .sr-radio{position:absolute;opacity:0;pointer-events:none}
 
-.shell{display:flex;align-items:stretch;width:100%}
+.shell{display:flex;align-items:stretch;width:100%;min-height:760px}
 .rail{
   width:248px;flex-shrink:0;background:var(--rail);color:var(--rail-text);
   display:flex;flex-direction:column;justify-content:space-between;
-  padding:28px 0;
+  padding:26px 0;
 }
-.rail-sticky{position:sticky;top:24px;display:flex;flex-direction:column;gap:22px}
+.rail-sticky{position:sticky;top:24px;display:flex;flex-direction:column;gap:20px}
 .rail-brand{padding:0 22px}
 .rail-brand .logo{font-size:24px;font-weight:700;letter-spacing:-0.03em;color:var(--coral);display:block}
 .rail-brand .tag{font-size:11px;color:var(--rail-muted);margin-top:4px;display:block}
@@ -99,20 +94,35 @@ a:hover{text-decoration:underline}
 .rail-link{
   display:flex;align-items:center;gap:11px;padding:10px 22px;
   color:var(--rail-muted);font-size:13px;font-weight:600;border-left:3px solid transparent;
+  cursor:pointer;user-select:none;transition:background .15s,color .15s;
 }
-.rail-link:hover{color:var(--rail-text);text-decoration:none;background:rgba(255,255,255,0.03)}
-.rail-link.active{background:var(--emerald);color:#FFFFFF;border-left-color:var(--emerald-bright)}
+.rail-link:hover{color:var(--rail-text);background:rgba(255,255,255,0.04)}
 .rail-foot{
-  margin-top:14px;padding:16px 22px 0;border-top:1px solid rgba(255,255,255,0.1);
+  margin-top:10px;padding:16px 22px 0;border-top:1px solid rgba(255,255,255,0.1);
   display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--rail-muted);
 }
 .rail-foot .head{color:var(--rail-text);font-weight:600}
 
-.paper{flex:1;min-width:0;padding:30px 32px 68px;display:flex;flex-direction:column;gap:34px;max-width:1240px}
-.sec{display:flex;flex-direction:column;gap:18px}
+/* Active sidebar link highlight & single-panel view switching */
+#v-overview:checked ~ .rail label[for="v-overview"],
+#v-markets:checked ~ .rail label[for="v-markets"],
+#v-ablation:checked ~ .rail label[for="v-ablation"],
+#v-drivers:checked ~ .rail label[for="v-drivers"],
+#v-telemetry:checked ~ .rail label[for="v-telemetry"]{
+  background:var(--emerald);color:#FFFFFF;border-left-color:var(--emerald-bright);
+}
+
+.paper{flex:1;min-width:0;padding:28px 34px 56px;display:flex;flex-direction:column;gap:24px;max-width:1240px}
+.tab-panel{display:none;flex-direction:column;gap:22px}
+#v-overview:checked ~ .paper #panel-overview,
+#v-markets:checked ~ .paper #panel-markets,
+#v-ablation:checked ~ .paper #panel-ablation,
+#v-drivers:checked ~ .paper #panel-drivers,
+#v-telemetry:checked ~ .paper #panel-telemetry{display:flex}
+
 .masthead{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:16px}
-.masthead h1{margin:0;font-size:28px;letter-spacing:-0.03em;line-height:1.15}
-.masthead .sub-title{font-size:15.5px;color:var(--muted);font-weight:600;margin:4px 0 0}
+.masthead h1{margin:0;font-size:27px;letter-spacing:-0.03em;line-height:1.15}
+.masthead .sub-title{font-size:14.5px;color:var(--muted);font-weight:600;margin:4px 0 0}
 .masthead .verdict{font-size:13px;color:var(--muted);margin:6px 0 0;max-width:740px}
 
 .seg{
@@ -132,26 +142,23 @@ a:hover{text-decoration:underline}
 #ex-hkex:checked ~ .paper .ex-row[data-exch="KRX"]{display:none}
 #ex-krx:checked ~ .paper .ex-item[data-exch="HKEX"],
 #ex-krx:checked ~ .paper .ex-row[data-exch="HKEX"]{display:none}
-#ex-hkex:checked ~ .paper .split-ex,
-#ex-krx:checked ~ .paper .split-ex{grid-template-columns:1fr}
 
 .chart-legend{display:flex;flex-wrap:wrap;gap:20px;font-size:12px;color:var(--muted)}
 .chart-legend span{display:inline-flex;align-items:center;gap:7px}
 .chart-legend i{width:11px;height:11px;border-radius:50%;display:inline-block}
 
-/* Asymmetric 5/7 Audit + Ablation Split */
-.split-audit{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px;align-items:stretch}
+.split-audit{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:stretch}
 .panel{
   border:1px solid var(--border);border-radius:12px;background:var(--paper);
-  padding:22px;display:flex;flex-direction:column;gap:14px;min-width:0;
+  padding:20px;display:flex;flex-direction:column;gap:14px;min-width:0;
 }
-.open-panel{display:flex;flex-direction:column;justify-content:space-between;gap:14px;min-width:0}
+.open-panel{display:flex;flex-direction:column;justify-content:space-between;gap:12px;min-width:0}
 h2{margin:0;font-size:19.5px;letter-spacing:-0.02em}
 h3{margin:0;font-size:16px;letter-spacing:-0.015em}
 h4{margin:4px 0 6px;font-size:13px;color:var(--ink)}
 .sub{color:var(--muted);font-size:12.5px;margin:2px 0 0}
 
-.audit-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:13px}
+.audit-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
 .audit-item{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .audit-left{display:flex;align-items:center;gap:11px}
 .ico-badge{
@@ -171,11 +178,12 @@ h4{margin:4px 0 6px;font-size:13px;color:var(--ink)}
 .stage-tile .v{font-size:13.5px;font-weight:700;display:block;margin-top:2px}
 .stage-tile.hi .v{color:var(--emerald)}
 
+.ex-pair{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:14px;align-items:center}
 .split-ex{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
-.asset-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:20px}
+.asset-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:18px}
 .asset{
   border:1px solid var(--border);border-radius:12px;background:var(--paper);
-  padding:18px;display:flex;flex-direction:column;gap:12px;
+  padding:18px;display:flex;flex-direction:column;gap:11px;
 }
 .asset-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
 .asset-head h3{font-size:15.5px;margin:0}
@@ -186,7 +194,7 @@ h4{margin:4px 0 6px;font-size:13px;color:var(--ink)}
 .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:-1px}
 .chart{width:100%;height:auto;display:block}
 
-.scroll{overflow-x:auto}
+.scroll{overflow-x:auto;max-width:100%}
 .table-box{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--paper)}
 .tbl{width:100%;border-collapse:collapse;font-size:12px}
 .tbl thead th{
@@ -195,13 +203,11 @@ h4{margin:4px 0 6px;font-size:13px;color:var(--ink)}
   border-bottom:1px solid var(--border);white-space:nowrap;
 }
 .tbl td{padding:8px 10px;border-bottom:1px solid #F1F5F9;white-space:nowrap;vertical-align:middle}
-.tbl.compact th{padding:5px 4px;font-size:10px}
-.tbl.compact td{padding:5px 4px;font-size:10.5px}
-.ex-pair{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:14px;align-items:center}
-@media (max-width:1040px){.ex-pair{grid-template-columns:1fr}}
 .tbl tr:last-child td{border-bottom:none}
 .tbl td.num{text-align:right}
-.tbl td.wrap{white-space:normal;min-width:220px}
+.tbl td.wrap{white-space:normal;min-width:190px}
+.tbl.compact th{padding:4px 4px;font-size:9.8px}
+.tbl.compact td{padding:4px 4px;font-size:10.3px}
 
 .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600}
 .pill.ok{background:var(--emerald-tint);color:var(--emerald)}
@@ -217,7 +223,7 @@ h4{margin:4px 0 6px;font-size:13px;color:var(--ink)}
   display:inline-block;background:var(--ink);color:#FFFFFF;border-radius:5px;
   padding:1px 6px;font-size:10.5px;font-weight:700;
 }
-.cites{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:9px}
+.cites{margin:6px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:9px}
 .cites li{border-left:2px solid var(--border);padding-left:10px}
 .cite-head{display:flex;flex-wrap:wrap;gap:7px;align-items:center;font-size:11px;color:var(--muted)}
 .cite-title{font-size:13px;font-weight:600;margin-top:2px}
@@ -231,20 +237,24 @@ h4{margin:4px 0 6px;font-size:13px;color:var(--ink)}
 .meter>span{display:block;height:100%;background:var(--emerald);border-radius:999px}
 details summary{cursor:pointer;color:var(--muted);font-size:12px;font-weight:600}
 details[open] summary{color:var(--ink);margin-bottom:6px}
-.foot{font-size:11.5px;color:var(--muted);border-top:1px solid var(--border);padding-top:16px}
+.cite-fold{border-top:1px solid var(--border);padding-top:8px}
+.foot{font-size:11.5px;color:var(--muted);border-top:1px solid var(--border);padding-top:14px;margin-top:auto}
 
-@media (max-width:1024px){
-  .shell{flex-direction:column}
-  .rail{width:100%;min-height:auto;position:static;padding:16px 18px;gap:14px}
-  .rail-nav{flex-direction:row;flex-wrap:wrap;margin-top:10px}
+@media (max-width:1040px){
+  .shell{flex-direction:column;min-height:0}
+  .rail{width:100%;padding:16px 18px}
+  .rail-sticky{position:static;gap:12px}
+  .rail-nav{flex-direction:row;flex-wrap:wrap}
   .rail-link{padding:6px 12px;border-left:none;border-radius:8px}
   .rail-foot{display:none}
-  .paper{padding:24px 20px 52px}
-  .split-audit,.split-ex{grid-template-columns:1fr}
+  .paper{padding:22px 18px 44px}
+  .split-audit,.split-ex,.ex-pair{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:680px){
   .stage-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
   .asset-grid{grid-template-columns:1fr}
+  .panel,.asset{padding:14px}
+  .tbl td.wrap{min-width:130px}
 }
 """
 
@@ -292,9 +302,9 @@ def _svg_editorial_split_capsules(
     bot_bound = min(-2.0, math.floor(neg_min))
     span = top_bound - bot_bound
 
-    width, height = 880.0, 268.0
+    width, height = 880.0, 260.0
     left, right_edge = 24.0, 810.0
-    top, plot_h = 20.0, 198.0
+    top, plot_h = 18.0, 192.0
 
     def y_at(pct: float) -> float:
         return top + plot_h * ((top_bound - pct) / span)
@@ -330,7 +340,6 @@ def _svg_editorial_split_capsules(
 
         parts.append(f'<g class="ex-item" data-exch="{esc(asset["exchange"])}">')
 
-        # Left slender slate capsule = Stage-4 Forecast
         p_y0 = y_at(max(0.0, pred_pct))
         p_y1 = y_at(min(0.0, pred_pct))
         p_h = max(abs(p_y1 - p_y0), 4.0)
@@ -340,7 +349,6 @@ def _svg_editorial_split_capsules(
             'rx="4.5" fill="#14181F" />'
         )
 
-        # Right capsule = Realized return (Emerald positive / Coral negative) or Sentiment if pending
         primary_val = act_pct if (is_settled and act_pct is not None) else pred_pct
         if primary_val >= 0:
             c_top = y_at(primary_val)
@@ -356,13 +364,13 @@ def _svg_editorial_split_capsules(
         )
 
         parts.append(
-            f'<text x="{cx:.1f}" y="240" text-anchor="middle" fill="#6B7280" '
+            f'<text x="{cx:.1f}" y="232" text-anchor="middle" fill="#6B7280" '
             f'font-size="10" font-family="JetBrains Mono,ui-monospace,monospace">{esc(asset["symbol"])}</text>'
         )
         lbl_val = f"{primary_val:+.2f}%"
         lbl_col = "#0B7A4B" if primary_val >= 0 else "#B84214"
         parts.append(
-            f'<text x="{cx:.1f}" y="255" text-anchor="middle" fill="{lbl_col}" '
+            f'<text x="{cx:.1f}" y="248" text-anchor="middle" fill="{lbl_col}" '
             f'font-size="9.5" font-weight="600" font-family="JetBrains Mono,ui-monospace,monospace">{esc(lbl_val)}</text>'
         )
         parts.append("</g>")
@@ -453,7 +461,7 @@ def _svg_ablation_progression(ablation: dict[str, Any]) -> str:
 
 
 def render_editorial_report(payload: dict[str, Any]) -> str:
-    """Render the Institutional Editorial Brief interactive HTML report."""
+    """Render the Institutional Editorial Brief with focused CSS-only section views."""
     telemetry = payload["telemetry"]
     golden = telemetry["golden_eval"]
     validate_golden_for_render(golden)
@@ -505,7 +513,7 @@ def render_editorial_report(payload: dict[str, Any]) -> str:
             "</div>"
         )
 
-    drivers = collect_top_drivers(assets, limit_per_exchange=5)
+    drivers = collect_top_drivers(assets, limit_per_exchange=8)
     driver_rows: list[str] = []
     for d in drivers:
         score = float(d["sentiment_score"])
@@ -545,6 +553,12 @@ def render_editorial_report(payload: dict[str, Any]) -> str:
 </head>
 <body>
 <div class="shell">
+  <input class="sr-radio" type="radio" name="ed-view" id="v-overview" checked>
+  <input class="sr-radio" type="radio" name="ed-view" id="v-markets">
+  <input class="sr-radio" type="radio" name="ed-view" id="v-ablation">
+  <input class="sr-radio" type="radio" name="ed-view" id="v-drivers">
+  <input class="sr-radio" type="radio" name="ed-view" id="v-telemetry">
+
   <input class="sr-radio" type="radio" name="ex-scope" id="ex-all" checked>
   <input class="sr-radio" type="radio" name="ex-scope" id="ex-hkex">
   <input class="sr-radio" type="radio" name="ex-scope" id="ex-krx">
@@ -556,11 +570,11 @@ def render_editorial_report(payload: dict[str, Any]) -> str:
         <span class="tag mono">Quant Brief · {esc(payload["model_version"])} · {"VERIFIED" if is_settled else "PENDING"}</span>
       </div>
       <nav class="rail-nav" aria-label="Brief sections">
-        <a class="rail-link active" href="#overview">{icon_svg("brief", size=15)}<span>Executive Brief</span></a>
-        <a class="rail-link" href="#telemetry">{icon_svg("shield", size=15)}<span>Audit &amp; Ablation</span></a>
-        <a class="rail-link" href="#markets">{icon_svg("chart", size=15)}<span>HKEX (5) &amp; KRX (5)</span></a>
-        <a class="rail-link" href="#drivers">{icon_svg("pulse", size=15)}<span>Sentiment Drivers</span></a>
-        <a class="rail-link" href="#ledger">{icon_svg("layers", size=15)}<span>Eval &amp; Ledger</span></a>
+        <label class="rail-link" for="v-overview">{icon_svg("brief", size=15)}<span>Executive Brief</span></label>
+        <label class="rail-link" for="v-markets">{icon_svg("chart", size=15)}<span>HKEX (5) &amp; KRX (5)</span></label>
+        <label class="rail-link" for="v-ablation">{icon_svg("layers", size=15)}<span>4-Stage Ablation</span></label>
+        <label class="rail-link" for="v-drivers">{icon_svg("pulse", size=15)}<span>Sentiment Drivers</span></label>
+        <label class="rail-link" for="v-telemetry">{icon_svg("shield", size=15)}<span>Telemetry &amp; Ledger</span></label>
       </nav>
       <div class="rail-foot mono">
         <span class="head">Causal Cutoffs Locked</span>
@@ -572,20 +586,21 @@ def render_editorial_report(payload: dict[str, Any]) -> str:
   </aside>
 
   <main class="paper">
-    <section id="overview" class="sec">
-      <div class="masthead">
-        <div>
-          <h1>Quantitative Sentiment Brief</h1>
-          <p class="sub-title">Cross-Exchange HKEX &amp; KRX Next-Bar Return Engine · Cutoffs {esc(cutoff_str)}</p>
-          <p class="verdict">{esc(verdict)}</p>
-        </div>
-        <div class="seg" role="group" aria-label="Filter market scope">
-          <label for="ex-all">All Markets ({len(assets)})</label>
-          <label for="ex-hkex">HKEX ({len(by_exchange["HKEX"])}) · HKD</label>
-          <label for="ex-krx">KRX ({len(by_exchange["KRX"])}) · KRW</label>
-        </div>
+    <div class="masthead">
+      <div>
+        <h1>Quantitative Sentiment Brief</h1>
+        <p class="sub-title">Cross-Exchange HKEX &amp; KRX Next-Bar Return Engine · Bar &amp; evidence cutoffs {esc(cutoff_str)}</p>
+        <p class="verdict">{esc(verdict)}</p>
       </div>
+      <div class="seg" role="group" aria-label="Filter market scope">
+        <label for="ex-all">All Markets ({len(assets)})</label>
+        <label for="ex-hkex">HKEX ({len(by_exchange["HKEX"])}) · HKD</label>
+        <label for="ex-krx">KRX ({len(by_exchange["KRX"])}) · KRW</label>
+      </div>
+    </div>
 
+    <!-- TAB 1: EXECUTIVE BRIEF -->
+    <section id="panel-overview" class="tab-panel">
       <div class="chart-legend">
         <span><i style="background:#14181F"></i>Stage-4 Forecasted Move (Δ%)</span>
         <span><i style="background:#16B877"></i>{"Realized Positive Return" if is_settled else "Positive Move"}</span>
@@ -593,9 +608,7 @@ def render_editorial_report(payload: dict[str, Any]) -> str:
       </div>
 
       {_svg_editorial_split_capsules(assets, is_settled=is_settled)}
-    </section>
 
-    <section id="telemetry" class="sec">
       <div class="split-audit">
         <article class="panel">
           <div>
@@ -641,7 +654,7 @@ def render_editorial_report(payload: dict[str, Any]) -> str:
           </ul>
         </article>
 
-        <div id="ablation" class="open-panel">
+        <div class="open-panel">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px">
             <div>
               <h2>4-Stage Ablation · Matched Window</h2>
@@ -656,9 +669,47 @@ def render_editorial_report(payload: dict[str, Any]) -> str:
           <div class="stage-strip">{"".join(stage_tiles)}</div>
         </div>
       </div>
+    </section>
 
+    <!-- TAB 2: HKEX & KRX -->
+    <section id="panel-markets" class="tab-panel">
+      <div>
+        <h2>Exchange Coverage &amp; Causal S/R Matrix</h2>
+        <p class="sub">Sorted per exchange by relevant social mentions (<span class="mono">published_at ≤ as_of_close_utc</span>), sentiment strength, and polarity. Engagement counters mask rows scraped after cutoff.</p>
+      </div>
+      <article class="panel ex-item" data-exch="HKEX">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div><h3>HKEX (5) · Hong Kong Exchanges</h3><span class="sub mono">HKD · Asia/Hong_Kong</span></div>
+          <span class="pill ok mono">CAUSAL OK</span>
+        </div>
+        <div class="ex-pair">
+          {svg_exchange_leaderboard("HKEX", hkex, EDITORIAL_CHART_THEME)}
+          {render_exchange_table("HKEX", hkex)}
+        </div>
+      </article>
+      <article class="panel ex-item" data-exch="KRX">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div><h3>KRX (5) · Korea Exchange</h3><span class="sub mono">KRW · Asia/Seoul</span></div>
+          <span class="pill ok mono">CAUSAL OK</span>
+        </div>
+        <div class="ex-pair">
+          {svg_exchange_leaderboard("KRX", krx, EDITORIAL_CHART_THEME)}
+          {render_exchange_table("KRX", krx)}
+        </div>
+      </article>
+
+      <div>
+        <h3>Per-Ticker Intraday S/R Trajectories &amp; Forecasts</h3>
+        <p class="sub">40 × 1h bars ending cleanly at ticker cutoff, S1/R1 levels, Stage-4 80% PI, settled outcome diamond, and expandable citations.</p>
+      </div>
+      <div class="asset-grid">
+        {"".join(render_asset_card(a, EDITORIAL_CHART_THEME) for a in assets)}
+      </div>
+    </section>
+
+    <!-- TAB 3: 4-STAGE ABLATION -->
+    <section id="panel-ablation" class="tab-panel">
       {render_matched_note(ablation)}
-
       <div class="panel">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px">
           <h3>Live Settlement Scoreboard &amp; Interaction Feature Gains</h3>
@@ -670,47 +721,11 @@ def render_editorial_report(payload: dict[str, Any]) -> str:
       </div>
     </section>
 
-    <section id="markets" class="sec">
-      <div>
-        <h2>Exchange Coverage &amp; Causal S/R Matrix</h2>
-        <p class="sub">Sorted per exchange by relevant social mentions (<span class="mono">published_at ≤ as_of_close_utc</span>), sentiment strength, and polarity. Engagement counters mask rows scraped after cutoff.</p>
-      </div>
-      <div class="sec">
-        <article class="panel ex-item" data-exch="HKEX">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <div><h3>HKEX (5) · Hong Kong Exchanges</h3><span class="sub mono">HKD · Asia/Hong_Kong</span></div>
-            <span class="pill ok mono">CAUSAL OK</span>
-          </div>
-          <div class="ex-pair">
-            {svg_exchange_leaderboard("HKEX", hkex, EDITORIAL_CHART_THEME)}
-            {render_exchange_table("HKEX", hkex)}
-          </div>
-        </article>
-        <article class="panel ex-item" data-exch="KRX">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <div><h3>KRX (5) · Korea Exchange</h3><span class="sub mono">KRW · Asia/Seoul</span></div>
-            <span class="pill ok mono">CAUSAL OK</span>
-          </div>
-          <div class="ex-pair">
-            {svg_exchange_leaderboard("KRX", krx, EDITORIAL_CHART_THEME)}
-            {render_exchange_table("KRX", krx)}
-          </div>
-        </article>
-      </div>
-
-      <div>
-        <h3>Per-Ticker Intraday S/R Trajectories &amp; Grounded Evidence</h3>
-        <p class="sub">40 × 1h bars ending cleanly at ticker cutoff, S1/R1 levels, Stage-4 80% PI, settled outcome diamond, and cited catalysts.</p>
-      </div>
-      <div class="asset-grid">
-        {"".join(render_asset_card(a, EDITORIAL_CHART_THEME) for a in assets)}
-      </div>
-    </section>
-
-    <section id="drivers" class="sec">
+    <!-- TAB 4: SENTIMENT DRIVERS -->
+    <section id="panel-drivers" class="tab-panel">
       <div>
         <h2>News &amp; Social Sentiment Drivers</h2>
-        <p class="sub">Top ranked catalysts displayed in local exchange clock (HKT / KST), strictly satisfying relevance_confidence ≥ 0.5 and published_at ≤ as_of_close_utc.</p>
+        <p class="sub">Top ranked catalysts displayed in local exchange clock (HKT / KST), strictly satisfying <span class="mono">relevance_confidence ≥ 0.5</span> and <span class="mono">published_at ≤ as_of_close_utc</span>.</p>
       </div>
       <div class="table-box">
         <div class="scroll">
@@ -722,7 +737,8 @@ def render_editorial_report(payload: dict[str, Any]) -> str:
       </div>
     </section>
 
-    <section id="ledger" class="sec">
+    <!-- TAB 5: TELEMETRY & LEDGER -->
+    <section id="panel-telemetry" class="tab-panel">
       <div class="split-ex">
         <article class="panel">
           <h3>Golden Eval · Extraction Quality</h3>

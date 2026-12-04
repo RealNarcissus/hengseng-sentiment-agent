@@ -564,6 +564,10 @@ def test_end_to_end_report_and_cli(
     assert ">Pending</span>" in html
     assert result.payload["settlement"]["verified_predictions"] == 1
     assert result.payload["settlement"]["total_predictions"] == 40
+    assert ".tab-panel{display:none" in html
+    for tab_id in ("v-overview", "v-markets", "v-ablation", "v-drivers", "v-telemetry", "ex-all", "ex-hkex", "ex-krx"):
+        assert f'id="{tab_id}"' in html
+    assert html.count('<details class="cite-fold"') == 10
 
     verified_asset = _asset(result.payload, "0700.HK")
     assert verified_asset["predictions"]["interaction"]["actual_price_next"] is not None
@@ -585,6 +589,10 @@ def test_end_to_end_report_and_cli(
     assert ed_html.count('<svg class="chart"') == 15
     assert "Quantitative Sentiment Brief" in ed_html
     assert "4-Stage Ablation" in ed_html
+    assert ".tab-panel{display:none" in ed_html
+    for tab_id in ("v-overview", "v-markets", "v-ablation", "v-drivers", "v-telemetry", "ex-all", "ex-hkex", "ex-krx"):
+        assert f'id="{tab_id}"' in ed_html
+    assert ed_html.count('<details class="cite-fold"') == 10
     assert editorial_result.verified == 1
 
     with pytest.raises(ValueError, match="Unsupported report theme"):

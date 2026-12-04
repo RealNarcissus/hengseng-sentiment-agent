@@ -181,6 +181,17 @@ def fmt_utc(value: str | None) -> str:
     return stamp.strftime("%Y-%m-%d %H:%MZ")
 
 
+def fmt_target_window(open_value: str | None, close_value: str | None) -> str:
+    """Format a UTC [open, close) window without repeating an identical date."""
+    if not open_value or not close_value:
+        return f"{fmt_utc(open_value)} → {fmt_utc(close_value)}"
+    start = datetime.fromisoformat(open_value).astimezone(timezone.utc)
+    end = datetime.fromisoformat(close_value).astimezone(timezone.utc)
+    if start.date() == end.date():
+        return f"{start:%Y-%m-%d %H:%M}→{end:%H:%MZ}"
+    return f"{start:%Y-%m-%d %H:%MZ}→{end:%Y-%m-%d %H:%MZ}"
+
+
 def fmt_local_time(local_str: str | None) -> str:
     if not local_str:
         return "—"
@@ -801,7 +812,6 @@ def render_forecast_table(asset: dict[str, Any], theme: ChartTheme) -> str:
             if stage == "interaction"
             else ""
         )
-        short_target = fmt_utc(prediction["target_bar_open_utc"])[5:]
         rows.append(
             f"<tr{highlight}>"
             f"<td>{esc(STAGE_LABELS.get(stage, stage))}</td>"
@@ -810,13 +820,12 @@ def render_forecast_table(asset: dict[str, Any], theme: ChartTheme) -> str:
             f'<span class="{side_class}">({esc(f"{delta:+.2f}%" if delta is not None else "—")})</span></td>'
             f'<td class="mono">{esc(interval)}</td>'
             f'<td class="num mono">{esc(actual_str)}</td>'
-            f'<td class="mono">{esc(short_target)}</td>'
             "</tr>"
         )
     return (
         '<div class="scroll"><table class="tbl compact"><thead><tr>'
         "<th>Stage</th><th>Pos</th><th>P̂ n+1 (Δ)</th>"
-        "<th>80% PI</th><th>Actual (Δ)</th><th>Target UTC</th>"
+        "<th>80% PI</th><th>Actual (Δ)</th>"
         f'</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
     )
 
@@ -880,13 +889,13 @@ def render_asset_card(asset: dict[str, Any], theme: ChartTheme) -> str:
   </div>
   {render_levels(asset)}
   <div>
-    <h4>4-Stage Next-Bar Forecasts</h4>
+    <h4>4-Stage Next-Bar Forecasts · <span class="sub mono">target {esc(fmt_target_window(asset["predictions"]["interaction"]["target_bar_open_utc"], asset["predictions"]["interaction"]["target_bar_close_utc"]))}</span></h4>
     {render_forecast_table(asset, theme)}
   </div>
-  <div>
-    <h4>Grounded Evidence · {len(asset["citations"])} of top 5</h4>
+  <details class="cite-fold">
+    <summary>Grounded evidence · {len(asset["citations"])} of top 5</summary>
     {render_citations(asset)}
-  </div>
+  </details>
 </article>
 """
 
@@ -1016,18 +1025,18 @@ def render_golden_eval_section(golden: dict[str, Any]) -> str:
             note_text = f"HTTP {error.get('http_status')} {error.get('type')}: {error.get('message')}"
         comp_rows.append(
             "<tr>"
-            f'<td class="mono">{esc(entry["model"])}</td>'
-            f'<td>{esc(entry["status"])}</td>'
+            f'<td class="mono" style="white-space:normal">{esc(entry["model"])}</td>'
+            f'<td style="white-space:normal">{esc(entry["status"])}</td>'
             f'<td class="num mono">{esc(fmt_percent(overall_m.get("schema_parse_rate")))}</td>'
             f'<td class="num mono">{esc(fmt_percent(dev_m.get("direction_accuracy")))}</td>'
             f'<td class="num mono">{esc(fmt_percent(held_m.get("direction_accuracy")))}</td>'
-            f'<td style="white-space:normal;min-width:240px">{esc(note_text or "—")}</td>'
+            f'<td style="white-space:normal;min-width:110px">{esc(note_text or "—")}</td>'
             "</tr>"
         )
     comparison_table = (
-        '<div class="scroll"><table class="tbl"><thead><tr>'
-        "<th>Model</th><th>Status</th><th>Overall parse</th><th>Dev dir.</th>"
-        "<th>Held-out dir.</th><th>Note</th>"
+        '<div class="scroll"><table class="tbl compact"><thead><tr>'
+        "<th>Model</th><th>Status</th><th>Parse</th><th>Dev Dir</th>"
+        "<th>Held-Out</th><th>Note</th>"
         f'</tr></thead><tbody>{"".join(comp_rows)}</tbody></table></div>'
     )
     return (
@@ -1086,12 +1095,12 @@ def render_backfill_section(telemetry: dict[str, Any]) -> str:
 </tr></thead><tbody>{"".join(funnel_rows)}</tbody></table></div>
 <h4 style="margin-top:16px">Backfill Pass Recovery &amp; Token Telemetry</h4>
 <p class="sub">{esc(backfill["counting_unit"])}</p>
-<div class="scroll"><table class="tbl"><thead><tr>
+<div class="scroll"><table class="tbl compact"><thead><tr>
   <th>Pass</th><th>Queued</th><th>Extracted</th><th>Recovered</th><th>Failed</th><th>Notes</th>
 </tr></thead><tbody>
   <tr><td>Pass 1</td><td class="num mono">{esc(pass_1["queued"])}</td><td class="num mono">{esc(pass_1["extracted"])}</td><td class="num mono">—</td><td class="num mono">{esc(pass_1["failed"])}</td><td style="white-space:normal">{esc(", ".join(f"{k}={v}" for k, v in pass_1["failure_types"].items()))}</td></tr>
   <tr><td>Pass 2</td><td class="num mono">{esc(pass_2["queued"])}</td><td class="num mono">—</td><td class="num mono">{esc(pass_2["recovered"])}</td><td class="num mono">{esc(pass_2["failed"])}</td><td style="white-space:normal">{esc(pass_2["note"])}</td></tr>
-  <tr><td>Final</td><td class="num mono">—</td><td class="num mono">{esc(final["extracted"])}</td><td class="num mono">—</td><td class="num mono">—</td><td>{esc(fmt_percent(final["extracted_share"]))} of signal rows extracted</td></tr>
+  <tr><td>Final</td><td class="num mono">—</td><td class="num mono">{esc(final["extracted"])}</td><td class="num mono">—</td><td class="num mono">—</td><td style="white-space:normal">{esc(fmt_percent(final["extracted_share"]))} of signal rows extracted</td></tr>
 </tbody></table></div>
 <div class="srline" style="margin-top:10px">
   <span><span class="k">failed_extractions (live)</span> <span class="mono">{live["failed_extractions"]:,} ({esc(failure_types)})</span></span>
@@ -1110,7 +1119,7 @@ def render_ledger_table(payload: dict[str, Any]) -> str:
             actual = prediction["actual_price_next"]
             actual_return = prediction["actual_log_return"]
             interval = (
-                f'{fmt_price(prediction["pred_lower"])} – '
+                f'{fmt_price(prediction["pred_lower"])}–'
                 f'{fmt_price(prediction["pred_upper"])}'
                 if prediction["pred_lower"] is not None
                 and prediction["pred_upper"] is not None
@@ -1125,11 +1134,15 @@ def render_ledger_table(payload: dict[str, Any]) -> str:
                 if actual_return is not None
                 else "—"
             )
+            window_str = fmt_target_window(
+                prediction["target_bar_open_utc"],
+                prediction["target_bar_close_utc"],
+            )
             rows.append(
                 f'<tr class="ex-row" data-exch="{esc(asset["exchange"])}">'
                 f'<td class="mono"><b>{esc(asset["symbol"])}</b></td>'
                 f'<td>{esc(STAGE_LABELS.get(stage, stage))}</td>'
-                f'<td class="mono">{esc(fmt_utc(prediction["target_bar_open_utc"]))} → {esc(fmt_utc(prediction["target_bar_close_utc"]))}</td>'
+                f'<td class="mono">{esc(window_str)}</td>'
                 f'<td class="num mono">{esc(fmt_price(prediction["pred_price_next"]))}</td>'
                 f'<td class="mono">{esc(interval)}</td>'
                 f'<td class="{side_class}">{esc(side)}</td>'
@@ -1140,9 +1153,9 @@ def render_ledger_table(payload: dict[str, Any]) -> str:
                 "</tr>"
             )
     return (
-        '<div class="scroll"><table class="tbl"><thead><tr>'
-        "<th>Ticker</th><th>Stage</th><th>Target Window (UTC)</th><th>P̂ n+1</th>"
-        "<th>80% PI</th><th>Side</th><th>Size</th><th>Actual</th><th>Actual Ret</th>"
+        '<div class="scroll"><table class="tbl compact"><thead><tr>'
+        "<th>Ticker</th><th>Stage</th><th>Target UTC</th><th>P̂ n+1</th>"
+        "<th>80% PI</th><th>Side</th><th>Size</th><th>Actual</th><th>Actual Δ</th>"
         f'<th>Status</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
     )
 

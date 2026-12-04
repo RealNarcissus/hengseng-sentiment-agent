@@ -1,9 +1,9 @@
 """Obsidian & Volt-Lime Bento report layout (theme="bento").
 
-Inspired by modern Bento portfolio interfaces: crisp #F4F5F7 canvas, pure
-white hairline-bordered modules, asymmetric 8/4 hero overview, rounded-track
-vertical bars with Volt Lime peak highlight, source-mix donut SVG, and zero
-external CDN dependencies or inline scripts.
+Implements focused, single-screen tabbed sections powered purely by CSS radio
+inputs (zero JavaScript, zero external CDNs): Overview, HKEX & KRX, 4-Stage
+Ablation, Sentiment Drivers, and Telemetry & Ledger, with a persistent All/HKEX/KRX
+exchange scope filter.
 """
 
 from __future__ import annotations
@@ -11,9 +11,9 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from .data import METRIC_SCOPES
 from .html_common import (
     SCOPE_LABELS,
-    STAGE_LABELS,
     ChartTheme,
     collect_top_drivers,
     esc,
@@ -39,7 +39,6 @@ from .html_common import (
     svg_feature_importance,
     validate_golden_for_render,
 )
-from .data import METRIC_SCOPES
 
 BENTO_CHART_THEME = ChartTheme(
     plot_bg="#FFFFFF",
@@ -73,7 +72,6 @@ BENTO_CSS = """
   --neg-bg:#FDECEC;--neg-ink:#B91C1C;--warn-bg:#FEF3C7;--warn-ink:#92400E;
 }
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
 body{
   margin:0;background:var(--canvas);color:var(--ink);
   font-family:"Inter","Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
@@ -82,37 +80,50 @@ body{
 a{color:#254EDB;text-decoration:none}
 a:hover{text-decoration:underline}
 .mono{font-family:"JetBrains Mono","SFMono-Regular",ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
-.shell{max-width:1360px;margin:0 auto;padding:24px 22px 64px;display:flex;flex-direction:column;gap:22px}
+.shell{max-width:1360px;margin:0 auto;padding:20px 22px 48px;display:flex;flex-direction:column;gap:18px}
 .sr-radio{position:absolute;opacity:0;pointer-events:none}
 
 /* Top pill bar */
 .topbar{
   background:var(--card);border:1px solid var(--border);border-radius:16px;
-  padding:12px 18px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;
+  padding:10px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;
 }
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:-0.02em}
 .navpills{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .navpill{
   display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;
-  background:var(--subtle);color:var(--muted);font-size:12.5px;font-weight:600;border:1px solid transparent;
+  background:var(--subtle);color:var(--muted);font-size:12.5px;font-weight:600;
+  border:1px solid transparent;cursor:pointer;user-select:none;transition:background .15s,color .15s;
 }
-.navpill:hover{color:var(--ink);border-color:var(--border);text-decoration:none}
-.navpill.primary{background:var(--lime);color:var(--lime-ink)}
+.navpill:hover{color:var(--ink);border-color:var(--border)}
 .status-chip{
   padding:5px 12px;border-radius:999px;font-size:11.5px;font-weight:600;
   background:var(--pos-bg);color:var(--pos-ink);border:1px solid #C6EBD4;
 }
 .status-chip.pending{background:var(--warn-bg);color:var(--warn-ink);border-color:#FDE68A}
 
-/* Asymmetric 8/4 grid */
-.bento{display:grid;grid-template-columns:minmax(0,8fr) minmax(0,4fr);gap:20px;align-items:start}
-.col{display:flex;flex-direction:column;gap:18px;min-width:0}
-
+/* Masthead bar */
 .title-row{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px}
-.title-row h1{margin:0;font-size:27px;line-height:1.2;letter-spacing:-0.03em}
+.title-row h1{margin:0;font-size:25px;line-height:1.2;letter-spacing:-0.03em}
 .sub{color:var(--muted);font-size:12.5px;margin:2px 0 0}
 
-/* Obsidian segmented CSS filter */
+/* Active section tab states */
+#v-overview:checked ~ .topbar label[for="v-overview"],
+#v-markets:checked ~ .topbar label[for="v-markets"],
+#v-ablation:checked ~ .topbar label[for="v-ablation"],
+#v-drivers:checked ~ .topbar label[for="v-drivers"],
+#v-telemetry:checked ~ .topbar label[for="v-telemetry"]{
+  background:var(--lime);color:var(--lime-ink);border-color:transparent;
+}
+
+.tab-panel{display:none;flex-direction:column;gap:18px}
+#v-overview:checked ~ #panel-overview,
+#v-markets:checked ~ #panel-markets,
+#v-ablation:checked ~ #panel-ablation,
+#v-drivers:checked ~ #panel-drivers,
+#v-telemetry:checked ~ #panel-telemetry{display:flex}
+
+/* Obsidian segmented CSS exchange filter */
 .seg{
   display:inline-flex;align-items:center;gap:4px;background:var(--ink);
   padding:4px;border-radius:999px;
@@ -122,20 +133,21 @@ a:hover{text-decoration:underline}
   cursor:pointer;user-select:none;transition:background .15s,color .15s;
 }
 .seg label:hover{color:#FFFFFF}
-#ex-all:checked ~ .bento .seg label[for="ex-all"],
-#ex-hkex:checked ~ .bento .seg label[for="ex-hkex"],
-#ex-krx:checked ~ .bento .seg label[for="ex-krx"]{
+#ex-all:checked ~ .title-row .seg label[for="ex-all"],
+#ex-hkex:checked ~ .title-row .seg label[for="ex-hkex"],
+#ex-krx:checked ~ .title-row .seg label[for="ex-krx"]{
   background:var(--lime);color:var(--lime-ink);
 }
 
-#ex-hkex:checked ~ * .ex-item[data-exch="KRX"],
-#ex-hkex:checked ~ * .ex-row[data-exch="KRX"]{display:none}
-#ex-krx:checked ~ * .ex-item[data-exch="HKEX"],
-#ex-krx:checked ~ * .ex-row[data-exch="HKEX"]{display:none}
-#ex-hkex:checked ~ * .split-ex,
-#ex-krx:checked ~ * .split-ex{grid-template-columns:1fr}
+#ex-hkex:checked ~ .tab-panel .ex-item[data-exch="KRX"],
+#ex-hkex:checked ~ .tab-panel .ex-row[data-exch="KRX"]{display:none}
+#ex-krx:checked ~ .tab-panel .ex-item[data-exch="HKEX"],
+#ex-krx:checked ~ .tab-panel .ex-row[data-exch="HKEX"]{display:none}
 
-/* Bento cards & KPI strip */
+/* Asymmetric 8/4 Overview Bento grid */
+.bento{display:grid;grid-template-columns:minmax(0,8fr) minmax(0,4fr);gap:18px;align-items:start}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+
 .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .kpi{
   background:var(--card);border:1px solid var(--border);border-radius:16px;
@@ -147,13 +159,13 @@ a:hover{text-decoration:underline}
   display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--border);
 }
 .kpi-label{font-size:11.5px;font-weight:600;color:var(--muted)}
-.kpi-val{font-size:22px;font-weight:700;letter-spacing:-0.02em;line-height:1.15}
+.kpi-val{font-size:21px;font-weight:700;letter-spacing:-0.02em;line-height:1.15}
 .kpi-delta{font-size:11.5px;color:var(--pos-ink)}
 .kpi-delta.muted{color:var(--muted)}
 
 .card{
   background:var(--card);border:1px solid var(--border);border-radius:16px;
-  padding:20px;display:flex;flex-direction:column;gap:14px;min-width:0;
+  padding:18px 20px;display:flex;flex-direction:column;gap:14px;min-width:0;
 }
 .card-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:10px}
 .card-head h2,.card-head h3{margin:0;font-size:16.5px;letter-spacing:-0.015em}
@@ -162,28 +174,25 @@ a:hover{text-decoration:underline}
 .subcard .k{font-size:11.5px;color:var(--muted);display:block}
 .subcard .v{font-size:18px;font-weight:700;margin-top:2px;display:block}
 
-/* Lists & tables */
 .list{display:flex;flex-direction:column}
 .list-row{
-  display:flex;align-items:center;justify-content:space-between;gap:10px;
-  padding:9px 0;border-bottom:1px solid var(--border);font-size:13px;
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;
+  padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;
 }
 .list-row:last-child{border-bottom:none;padding-bottom:0}
 .list-row:first-child{padding-top:0}
-.scroll{overflow-x:auto}
+.scroll{overflow-x:auto;max-width:100%}
 .tbl{width:100%;border-collapse:collapse;font-size:12px}
 .tbl th{
   color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;
   text-align:left;padding:7px 9px;border-bottom:1px solid var(--border);white-space:nowrap;
 }
-.tbl td{padding:8px 9px;border-bottom:1px solid #F0F2F5;white-space:nowrap;vertical-align:middle}
-.tbl.compact th{padding:5px 4px;font-size:10px}
-.tbl.compact td{padding:5px 4px;font-size:10.5px}
-.ex-pair{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:18px;align-items:center}
-@media (max-width:1040px){.ex-pair{grid-template-columns:1fr}}
+.tbl td{padding:7px 9px;border-bottom:1px solid #F0F2F5;white-space:nowrap;vertical-align:middle}
 .tbl tr:last-child td{border-bottom:none}
 .tbl td.num{text-align:right}
-.tbl td.wrap{white-space:normal;min-width:220px}
+.tbl td.wrap{white-space:normal;min-width:190px}
+.tbl.compact th{padding:4px 4px;font-size:9.8px}
+.tbl.compact td{padding:4px 4px;font-size:10.3px}
 
 .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600}
 .pill.ok{background:var(--pos-bg);color:var(--pos-ink)}
@@ -199,11 +208,12 @@ a:hover{text-decoration:underline}
   display:inline-block;background:var(--ink);color:#FFFFFF;border-radius:6px;
   padding:1px 7px;font-size:10.5px;font-weight:700;letter-spacing:0.03em;
 }
+.ex-pair{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:18px;align-items:center}
 .split-ex{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
 .asset-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(450px,1fr));gap:18px}
 .asset{
   background:var(--card);border:1px solid var(--border);border-radius:16px;
-  padding:18px;display:flex;flex-direction:column;gap:12px;
+  padding:18px;display:flex;flex-direction:column;gap:11px;
 }
 .asset-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
 .asset-head h3{margin:0;font-size:15.5px}
@@ -214,7 +224,7 @@ a:hover{text-decoration:underline}
 .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:11px;color:var(--muted)}
 .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:-1px}
 .chart{width:100%;height:auto;display:block}
-.cites{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
+.cites{margin:6px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
 .cites li{border-left:2px solid var(--border);padding-left:10px}
 .cite-head{display:flex;flex-wrap:wrap;gap:7px;align-items:center;font-size:11px;color:var(--muted)}
 .cite-title{font-size:13px;font-weight:600;margin-top:2px}
@@ -228,15 +238,18 @@ a:hover{text-decoration:underline}
 .meter>span{display:block;height:100%;background:var(--ink);border-radius:999px}
 details summary{cursor:pointer;color:var(--muted);font-size:12px;font-weight:600}
 details[open] summary{color:var(--ink);margin-bottom:6px}
-.section-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;margin-top:4px}
+.cite-fold{border-top:1px solid var(--border);padding-top:8px}
+.section-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px}
 .section-head h2{margin:0;font-size:19px;letter-spacing:-0.02em}
-.foot{font-size:11.5px;color:var(--muted);border-top:1px solid var(--border);padding-top:16px}
+.foot{font-size:11.5px;color:var(--muted);border-top:1px solid var(--border);padding-top:14px}
 
-@media (max-width:1040px){.bento{grid-template-columns:1fr}.split-ex{grid-template-columns:1fr}}
+@media (max-width:1040px){.bento,.split-ex,.ex-pair{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:720px){
   .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
   .asset-grid{grid-template-columns:1fr}
-  .shell{padding:16px 12px 48px}
+  .shell{padding:16px 12px 40px}
+  .card{padding:14px 14px}
+  .tbl td.wrap{min-width:130px}
 }
 """
 
@@ -378,8 +391,9 @@ def _svg_source_donut(live: dict[str, Any]) -> str:
     }
     r = 68.0
     circumference = 2.0 * math.pi * r
-    gap = 12.0 if len([t for t in totals if t[1] > 0]) > 1 else 0.0
-    total_gap = gap * len([t for t in totals if t[1] > 0])
+    active_slices = [t for t in totals if t[1] > 0]
+    gap = 12.0 if len(active_slices) > 1 else 0.0
+    total_gap = gap * len(active_slices)
     usable = max(circumference - total_gap, 1.0)
 
     segments: list[str] = [
@@ -402,7 +416,7 @@ def _svg_source_donut(live: dict[str, Any]) -> str:
 
     return f"""
 <div style="display:flex;justify-content:center;padding:4px 0">
-  <svg width="200" height="200" viewBox="0 0 200 200" role="img" aria-label="Retained Signal Attribution Donut">
+  <svg width="196" height="196" viewBox="0 0 200 200" role="img" aria-label="Retained Signal Attribution Donut">
     {"".join(segments)}
     <text x="100" y="96" text-anchor="middle" fill="#111214" font-size="25" font-weight="700" font-family="Inter,sans-serif">{live["relevant_signals"]:,}</text>
     <text x="100" y="115" text-anchor="middle" fill="#5F6672" font-size="11.5" font-family="Inter,sans-serif">Retained ({fmt_percent(live["relevant_share"])})</text>
@@ -411,7 +425,7 @@ def _svg_source_donut(live: dict[str, Any]) -> str:
 
 
 def render_bento_report(payload: dict[str, Any]) -> str:
-    """Render the Obsidian & Volt-Lime Bento interactive HTML report."""
+    """Render the Obsidian & Volt-Lime Bento report with focused CSS-only views."""
     telemetry = payload["telemetry"]
     golden = telemetry["golden_eval"]
     validate_golden_for_render(golden)
@@ -444,9 +458,7 @@ def render_bento_report(payload: dict[str, Any]) -> str:
     if is_settled:
         kpi1_val = f"{verified_preds}/{total_preds}"
         kpi1_sub = f"S4 RMSE {fmt_number(s4_settle['rmse'], 5)} vs {fmt_number(s4_settle['zero_rmse'], 5)}"
-        kpi3_val = (
-            f"{s3_settle['pi_hits']}/{s3_settle['pi_total']} · {s4_settle['pi_hits']}/{s4_settle['pi_total']}"
-        )
+        kpi3_val = f"{s3_settle['pi_hits']}/{s3_settle['pi_total']} · {s4_settle['pi_hits']}/{s4_settle['pi_total']}"
         kpi3_sub = f"S4 EW gross {fmt_percent(s4_settle['ew_gross_return'], 2, signed=True)}"
     else:
         kpi1_val = f"0/{total_preds}"
@@ -454,7 +466,7 @@ def render_bento_report(payload: dict[str, Any]) -> str:
         kpi3_val = f"{fmt_percent(matched_s4['directional_accuracy'])}"
         kpi3_sub = f"vs {fmt_percent(matched_s1['directional_accuracy'])} S1 (n={matched_s4['n_rows']})"
 
-    drivers = collect_top_drivers(assets, limit_per_exchange=4)
+    drivers = collect_top_drivers(assets, limit_per_exchange=8)
     driver_rows: list[str] = []
     for d in drivers:
         score = float(d["sentiment_score"])
@@ -496,7 +508,7 @@ def render_bento_report(payload: dict[str, Any]) -> str:
         ladder_rows.append(
             f'<div class="list-row">'
             f'<span style="white-space:nowrap"{bold}>{esc(ladder_labels[stage])}</span>'
-            f'<span class="mono" style="font-size:11.5px;white-space:nowrap">MAPE {fmt_metric("price_mape_pct", m["price_mape_pct"])} · '
+            f'<span class="mono" style="font-size:11.5px">MAPE {fmt_metric("price_mape_pct", m["price_mape_pct"])} · '
             f'Dir {fmt_metric("directional_accuracy", m["directional_accuracy"])} · '
             f'<span class="{net_cls}">SR {fmt_metric("net_sharpe", m["net_sharpe"])}</span></span>'
             "</div>"
@@ -525,6 +537,12 @@ def render_bento_report(payload: dict[str, Any]) -> str:
 </head>
 <body>
 <div class="shell">
+  <input class="sr-radio" type="radio" name="bento-view" id="v-overview" checked>
+  <input class="sr-radio" type="radio" name="bento-view" id="v-markets">
+  <input class="sr-radio" type="radio" name="bento-view" id="v-ablation">
+  <input class="sr-radio" type="radio" name="bento-view" id="v-drivers">
+  <input class="sr-radio" type="radio" name="bento-view" id="v-telemetry">
+
   <input class="sr-radio" type="radio" name="ex-scope" id="ex-all" checked>
   <input class="sr-radio" type="radio" name="ex-scope" id="ex-hkex">
   <input class="sr-radio" type="radio" name="ex-scope" id="ex-krx">
@@ -538,155 +556,159 @@ def render_bento_report(payload: dict[str, Any]) -> str:
       <span>HengSeng</span>
     </div>
     <nav class="navpills" aria-label="Report sections">
-      <a class="navpill primary" href="#overview">{icon_svg("grid", size=14)}<span>Overview</span></a>
-      <a class="navpill" href="#markets">{icon_svg("chart", size=14)}<span>HKEX &amp; KRX</span></a>
-      <a class="navpill" href="#ablation">{icon_svg("layers", size=14)}<span>4-Stage Ablation</span></a>
-      <a class="navpill" href="#telemetry">{icon_svg("shield", size=14)}<span>Telemetry &amp; Ledger</span></a>
+      <label class="navpill" for="v-overview">{icon_svg("grid", size=14)}<span>Overview</span></label>
+      <label class="navpill" for="v-markets">{icon_svg("chart", size=14)}<span>HKEX &amp; KRX</span></label>
+      <label class="navpill" for="v-ablation">{icon_svg("layers", size=14)}<span>4-Stage Ablation</span></label>
+      <label class="navpill" for="v-drivers">{icon_svg("pulse", size=14)}<span>Sentiment Drivers</span></label>
+      <label class="navpill" for="v-telemetry">{icon_svg("shield", size=14)}<span>Telemetry &amp; Ledger</span></label>
     </nav>
     <span class="{status_cls} mono">{status_label}</span>
   </header>
 
-  <section id="overview" class="bento">
-    <div class="col">
-      <div class="title-row">
-        <div>
-          <h1>Sentiment Price Prediction</h1>
-          <p class="sub">Bar &amp; evidence cutoffs <span class="mono">{esc(cutoff_str)}</span> · ablation run cutoff <span class="mono">{esc(fmt_utc(ablation["as_of_utc"]))}</span> · costs <span class="mono">{ablation["cost_bps"]:g} bps</span></p>
-        </div>
-        <div class="seg" role="group" aria-label="Filter exchange scope">
-          <label for="ex-all">All ({len(assets)})</label>
-          <label for="ex-hkex">HKEX ({len(by_exchange["HKEX"])}) · HKD</label>
-          <label for="ex-krx">KRX ({len(by_exchange["KRX"])}) · KRW</label>
-        </div>
-      </div>
-
-      <div class="kpis">
-        <article class="kpi">
-          <div class="kpi-top"><span class="kpi-ico">{icon_svg("check", size=14)}</span><span class="kpi-label">Verified Open</span></div>
-          <span class="kpi-val mono">{esc(kpi1_val)}</span>
-          <span class="kpi-delta mono">{esc(kpi1_sub)}</span>
-        </article>
-        <article class="kpi">
-          <div class="kpi-top"><span class="kpi-ico">{icon_svg("chart", size=14)}</span><span class="kpi-label">Matched OOS MAPE</span></div>
-          <span class="kpi-val mono">{esc(fmt_metric("price_mape_pct", matched_s4["price_mape_pct"]))}</span>
-          <span class="kpi-delta mono">vs {esc(fmt_metric("price_mape_pct", matched_s1["price_mape_pct"]))} S1 (n={matched_s4["n_rows"]})</span>
-        </article>
-        <article class="kpi">
-          <div class="kpi-top"><span class="kpi-ico">{icon_svg("pulse", size=14)}</span><span class="kpi-label">{ "Live 80% PI Hit" if is_settled else "Matched Dir. Acc" }</span></div>
-          <span class="kpi-val mono">{esc(kpi3_val)}</span>
-          <span class="kpi-delta mono">{esc(kpi3_sub)}</span>
-        </article>
-        <article class="kpi">
-          <div class="kpi-top"><span class="kpi-ico">{icon_svg("shield", size=14)}</span><span class="kpi-label">Gated Signals</span></div>
-          <span class="kpi-val mono">{live["relevant_signals"]:,} / {live["total_signals"]:,}</span>
-          <span class="kpi-delta muted mono">{esc(fmt_percent(live["relevant_share"]))} rel ≥ 0.5</span>
-        </article>
-      </div>
-
-      <article class="card">
-        <div class="card-head">
-          <h2>Stage-4 Forecast Conviction &amp; Realized Open Move</h2>
-          <span class="sub mono">Peak call: {esc(max(assets, key=lambda a: abs(float(a["predictions"]["interaction"]["pred_log_return"])))["symbol"])}</span>
-        </div>
-        {_svg_bento_hero_bars(assets)}
-      </article>
-
-      <article id="drivers" class="card">
-        <div class="card-head">
-          <h2>News &amp; Social Sentiment Drivers</h2>
-          <span class="sub mono">Local Exchange Time · relevance_confidence ≥ 0.5</span>
-        </div>
-        <div class="scroll">
-          <table class="tbl">
-            <thead><tr><th>Local Time</th><th>Ticker</th><th>Catalyst &amp; Causal S/R Context</th><th style="text-align:right">Polarity</th><th style="text-align:right">Gate</th></tr></thead>
-            <tbody>{"".join(driver_rows)}</tbody>
-          </table>
-        </div>
-      </article>
+  <div class="title-row">
+    <div>
+      <h1>Sentiment Price Prediction</h1>
+      <p class="sub">Bar &amp; evidence cutoffs <span class="mono">{esc(cutoff_str)}</span> · ablation run cutoff <span class="mono">{esc(fmt_utc(ablation["as_of_utc"]))}</span> · costs <span class="mono">{ablation["cost_bps"]:g} bps</span></p>
     </div>
+    <div class="seg" role="group" aria-label="Filter exchange scope">
+      <label for="ex-all">All ({len(assets)})</label>
+      <label for="ex-hkex">HKEX ({len(by_exchange["HKEX"])}) · HKD</label>
+      <label for="ex-krx">KRX ({len(by_exchange["KRX"])}) · KRW</label>
+    </div>
+  </div>
 
-    <aside class="col">
-      <article class="card">
-        <div class="card-head">
-          <h3>Gated Signal Attribution</h3>
-          <span class="sub mono">{esc(golden["selected_model"]["model"])}</span>
+  <!-- TAB 1: OVERVIEW -->
+  <section id="panel-overview" class="tab-panel">
+    <div class="bento">
+      <div class="col">
+        <div class="kpis">
+          <article class="kpi">
+            <div class="kpi-top"><span class="kpi-ico">{icon_svg("check", size=14)}</span><span class="kpi-label">Verified Open</span></div>
+            <span class="kpi-val mono">{esc(kpi1_val)}</span>
+            <span class="kpi-delta mono">{esc(kpi1_sub)}</span>
+          </article>
+          <article class="kpi">
+            <div class="kpi-top"><span class="kpi-ico">{icon_svg("chart", size=14)}</span><span class="kpi-label">Matched OOS MAPE</span></div>
+            <span class="kpi-val mono">{esc(fmt_metric("price_mape_pct", matched_s4["price_mape_pct"]))}</span>
+            <span class="kpi-delta mono">vs {esc(fmt_metric("price_mape_pct", matched_s1["price_mape_pct"]))} S1 (n={matched_s4["n_rows"]})</span>
+          </article>
+          <article class="kpi">
+            <div class="kpi-top"><span class="kpi-ico">{icon_svg("pulse", size=14)}</span><span class="kpi-label">{ "Live 80% PI Hit" if is_settled else "Matched Dir. Acc" }</span></div>
+            <span class="kpi-val mono">{esc(kpi3_val)}</span>
+            <span class="kpi-delta mono">{esc(kpi3_sub)}</span>
+          </article>
+          <article class="kpi">
+            <div class="kpi-top"><span class="kpi-ico">{icon_svg("shield", size=14)}</span><span class="kpi-label">Gated Signals</span></div>
+            <span class="kpi-val mono">{live["relevant_signals"]:,} / {live["total_signals"]:,}</span>
+            <span class="kpi-delta muted mono">{esc(fmt_percent(live["relevant_share"]))} rel ≥ 0.5</span>
+          </article>
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:10px">{source_legend}</div>
-        {_svg_source_donut(live)}
-        <div class="subcards">
-          <div class="subcard">
-            <span class="k">HKEX S1 Full Net SR</span>
-            <span class="v mono dir-bullish">{esc(fmt_metric("net_sharpe", full_hk["net_sharpe"]))}</span>
+
+        <article class="card">
+          <div class="card-head">
+            <h2>Stage-4 Forecast Conviction &amp; Realized Open Move</h2>
+            <span class="sub mono">Peak call: {esc(max(assets, key=lambda a: abs(float(a["predictions"]["interaction"]["pred_log_return"])))["symbol"])}</span>
           </div>
-          <div class="subcard">
-            <span class="k">KRX S1 Full Net SR</span>
-            <span class="v mono dir-bearish">{esc(fmt_metric("net_sharpe", full_kr["net_sharpe"]))}</span>
+          {_svg_bento_hero_bars(assets)}
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h3>Latest Gated Catalysts (Top 4 Preview)</h3>
+            <label class="navpill" for="v-drivers" style="padding:4px 10px;font-size:11.5px">View all {len(driver_rows)} drivers →</label>
           </div>
-        </div>
-      </article>
+          <div class="scroll">
+            <table class="tbl compact">
+              <thead><tr><th>Local Time</th><th>Ticker</th><th>Catalyst &amp; Causal S/R Context</th><th style="text-align:right">Polarity</th><th style="text-align:right">Gate</th></tr></thead>
+              <tbody>{"".join(driver_rows[:4])}</tbody>
+            </table>
+          </div>
+        </article>
+      </div>
 
-      <article class="card">
-        <div class="card-head">
-          <h3>Matched Ablation Ladder</h3>
-          <span class="sub mono">{ablation["matched_sentiment_note"]["n_rows"]} rows · {ablation["cost_bps"]:g} bps</span>
-        </div>
-        <div class="list">{"".join(ladder_rows)}</div>
-      </article>
+      <aside class="col">
+        <article class="card">
+          <div class="card-head">
+            <h3>Gated Signal Attribution</h3>
+            <span class="sub mono">{esc(golden["selected_model"]["model"])}</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px">{source_legend}</div>
+          {_svg_source_donut(live)}
+          <div class="subcards">
+            <div class="subcard">
+              <span class="k">HKEX S1 Full Net SR</span>
+              <span class="v mono dir-bullish">{esc(fmt_metric("net_sharpe", full_hk["net_sharpe"]))}</span>
+            </div>
+            <div class="subcard">
+              <span class="k">KRX S1 Full Net SR</span>
+              <span class="v mono dir-bearish">{esc(fmt_metric("net_sharpe", full_kr["net_sharpe"]))}</span>
+            </div>
+          </div>
+        </article>
 
-      <article class="card">
-        <div class="card-head">
-          <h3>Causal Audit &amp; Top Split Gains</h3>
-          <span class="sub mono">Zero Lookahead</span>
-        </div>
-        <div class="list">
-          <div class="list-row"><span>UTC TIMESTAMPTZ &amp; KST/HKT Calendars</span><span class="mono dir-bullish">PASS</span></div>
-          <div class="list-row"><span>Snapshot Mask (scraped_at ≤ cutoff)</span><span class="mono dir-bullish">PASS</span></div>
-          <div class="list-row"><span>Golden Eval Schema Parse</span><span class="mono dir-bullish">{golden["selected_model"]["overall"]["parsed"]}/{golden["selected_model"]["overall"]["items"]}</span></div>
-          <div class="list-row"><span>Rate-Limit Pass-2 Recovery</span><span class="mono dir-bullish">{golden["extraction_backfill"]["pass_2"]["recovered"]}/{golden["extraction_backfill"]["pass_2"]["queued"]}</span></div>
-        </div>
-        {svg_feature_importance(ablation["interaction_feature_importances"][:5], BENTO_CHART_THEME, compact=True)}
-      </article>
-    </aside>
+        <article class="card">
+          <div class="card-head">
+            <h3>Matched Ablation Ladder</h3>
+            <span class="sub mono">{ablation["matched_sentiment_note"]["n_rows"]} rows · {ablation["cost_bps"]:g} bps</span>
+          </div>
+          <div class="list">{"".join(ladder_rows)}</div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h3>Causal Audit &amp; Top Split Gains</h3>
+            <span class="sub mono">Zero Lookahead</span>
+          </div>
+          <div class="list">
+            <div class="list-row"><span>UTC TIMESTAMPTZ &amp; KST/HKT Calendars</span><span class="mono dir-bullish">PASS</span></div>
+            <div class="list-row"><span>Snapshot Mask (scraped_at ≤ cutoff)</span><span class="mono dir-bullish">PASS</span></div>
+            <div class="list-row"><span>Golden Eval Schema Parse</span><span class="mono dir-bullish">{golden["selected_model"]["overall"]["parsed"]}/{golden["selected_model"]["overall"]["items"]}</span></div>
+            <div class="list-row"><span>Rate-Limit Pass-2 Recovery</span><span class="mono dir-bullish">{golden["extraction_backfill"]["pass_2"]["recovered"]}/{golden["extraction_backfill"]["pass_2"]["queued"]}</span></div>
+          </div>
+          {svg_feature_importance(ablation["interaction_feature_importances"][:5], BENTO_CHART_THEME, compact=True)}
+        </article>
+      </aside>
+    </div>
   </section>
 
-  <section id="markets">
+  <!-- TAB 2: HKEX & KRX -->
+  <section id="panel-markets" class="tab-panel">
     <div class="section-head">
       <h2>Per-Exchange Leaderboards &amp; Causal S/R Coverage</h2>
       <span class="sub">Sorted per exchange by relevant social mentions (<span class="mono">published_at ≤ as_of_close_utc</span>), sentiment strength, and polarity.</span>
     </div>
-    <div class="col" style="margin-top:12px">
-      <article class="card ex-item" data-exch="HKEX">
-        <div class="card-head">
-          <h3>HKEX (5) · Hong Kong Exchanges</h3>
-          <span class="pill ok mono">HKD · HKT</span>
-        </div>
-        <div class="ex-pair">
-          {svg_exchange_leaderboard("HKEX", hkex, BENTO_CHART_THEME)}
-          {render_exchange_table("HKEX", hkex)}
-        </div>
-      </article>
-      <article class="card ex-item" data-exch="KRX">
-        <div class="card-head">
-          <h3>KRX (5) · Korea Exchange</h3>
-          <span class="pill ok mono">KRW · KST</span>
-        </div>
-        <div class="ex-pair">
-          {svg_exchange_leaderboard("KRX", krx, BENTO_CHART_THEME)}
-          {render_exchange_table("KRX", krx)}
-        </div>
-      </article>
-    </div>
+    <article class="card ex-item" data-exch="HKEX">
+      <div class="card-head">
+        <h3>HKEX (5) · Hong Kong Exchanges</h3>
+        <span class="pill ok mono">HKD · HKT</span>
+      </div>
+      <div class="ex-pair">
+        {svg_exchange_leaderboard("HKEX", hkex, BENTO_CHART_THEME)}
+        {render_exchange_table("HKEX", hkex)}
+      </div>
+    </article>
+    <article class="card ex-item" data-exch="KRX">
+      <div class="card-head">
+        <h3>KRX (5) · Korea Exchange</h3>
+        <span class="pill ok mono">KRW · KST</span>
+      </div>
+      <div class="ex-pair">
+        {svg_exchange_leaderboard("KRX", krx, BENTO_CHART_THEME)}
+        {render_exchange_table("KRX", krx)}
+      </div>
+    </article>
 
-    <div class="section-head" style="margin-top:22px">
-      <h2>Per-Ticker Intraday S/R Trajectories &amp; Grounded Evidence</h2>
-      <span class="sub">40 × 1h bars, causal support/resistance, Stage-4 80% PI, settled outcome dot, and top citations.</span>
+    <div class="section-head" style="margin-top:6px">
+      <h2>Per-Ticker Intraday S/R Trajectories &amp; Forecasts</h2>
+      <span class="sub">40 × 1h bars, causal S1/R1 levels, Stage-4 80% PI, settled outcome diamond, and expandable citations.</span>
     </div>
-    <div class="asset-grid" style="margin-top:12px">
+    <div class="asset-grid">
       {"".join(render_asset_card(a, BENTO_CHART_THEME) for a in assets)}
     </div>
   </section>
 
-  <section id="ablation" class="col">
+  <!-- TAB 3: 4-STAGE ABLATION -->
+  <section id="panel-ablation" class="tab-panel">
     <div class="section-head">
       <h2>4-Stage Purged Walk-Forward Ablation &amp; Live Settlement</h2>
       <span class="sub">1-bar purge + 1-bar embargo (2h gap) · expanding window CV</span>
@@ -709,7 +731,24 @@ def render_bento_report(payload: dict[str, Any]) -> str:
     </article>
   </section>
 
-  <section id="telemetry" class="col">
+  <!-- TAB 4: SENTIMENT DRIVERS -->
+  <section id="panel-drivers" class="tab-panel">
+    <div class="section-head">
+      <h2>News &amp; Social Sentiment Drivers</h2>
+      <span class="sub">Curated local-time evidence strictly satisfying <span class="mono">relevance_confidence ≥ 0.5</span> and <span class="mono">published_at ≤ as_of_close_utc</span>.</span>
+    </div>
+    <article class="card">
+      <div class="scroll">
+        <table class="tbl">
+          <thead><tr><th>Local Time</th><th>Ticker</th><th>Catalyst &amp; Causal S/R Context</th><th style="text-align:right">Polarity</th><th style="text-align:right">Gate</th></tr></thead>
+          <tbody>{"".join(driver_rows)}</tbody>
+        </table>
+      </div>
+    </article>
+  </section>
+
+  <!-- TAB 5: TELEMETRY & LEDGER -->
+  <section id="panel-telemetry" class="tab-panel">
     <div class="section-head">
       <h2>Extraction Golden Eval, Relevance Funnel &amp; Prediction Ledger</h2>
       <span class="sub mono">Generated {esc(fmt_utc(payload["generated_at_utc"]))}</span>
@@ -724,7 +763,7 @@ def render_bento_report(payload: dict[str, Any]) -> str:
         {render_backfill_section(telemetry)}
       </article>
     </div>
-    <article id="ledger" class="card">
+    <article class="card">
       <div class="card-head">
         <h3>Prediction Verification Ledger ({verified_preds}/{total_preds} Verified)</h3>
         <span class="sub mono">Reconciled via verify-predictions on exact 1h close bars</span>
