@@ -1,4 +1,4 @@
-# HengSeng Sentiment Agent (`hengseng-agent`)
+# Cross-Exchange Sentiment & Price Prediction Engine (`hengseng-agent`)
 
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-1.4%2B-FFF000?logo=duckdb&logoColor=black)
@@ -130,20 +130,20 @@ Combining `1,064` `raw_posts` (`796` Naver, `219` Telegram, `49` LIHKG) and `153
 
 ### Tracked Cross-Exchange Universe
 
-`data/hengseng.duckdb` holds **`8,865` OHLCV bars** (`2,135` HKEX `1h`, `2,470` HKEX `1d`, `1,825` KRX `1h`, `2,435` KRX `1d` spanning `2024-12-02 .. 2026-12-03 UTC`) and **`310` causal S/R levels** across the ten-stock universe:
+`data/hengseng.duckdb` holds **`8,865` OHLCV bars** (`2,135` HKEX `1h`, `2,470` HKEX `1d`, `1,825` KRX `1h`, `2,435` KRX `1d` spanning `2024-12-02 .. 2026-12-03 UTC`), **`310` causal S/R levels**, and **`1,064` raw social posts** (`90` HKEX / `974` KRX) across the ten-stock universe:
 
 | Exchange | Symbol | Security | Local Name | Currency | Relevant Social (`rel/raw`) | Relevant News | Weighted Sentiment | Causal Engagement (`scraped <= close`) |
 | --- | --- | --- | --- | --- | ---: | ---: | ---: | --- |
-| HKEX | `9988.HK` | Alibaba Group | 阿里巴巴 | HKD | `25 / 26` | `12` | `+0.187` (`bullish`) | `16/26` posts · `12,022` views |
-| HKEX | `1810.HK` | Xiaomi Corporation | 小米集團 | HKD | `6 / 9` | `11` | `-0.325` (`bearish`) | `8/9` posts · `4,566` views |
-| HKEX | `3690.HK` | Meituan | 美團 | HKD | `3 / 5` | `9` | `+0.164` (`bullish`) | `5/5` posts · `3,301` views |
+| HKEX | `9988.HK` | Alibaba Group | 阿里巴巴 | HKD | `25 / 64` | `12` | `+0.187` (`bullish`) | `16/64` posts · `12,022` views |
+| HKEX | `1810.HK` | Xiaomi Corporation | 小米集團 | HKD | `6 / 8` | `11` | `-0.325` (`bearish`) | `8/8` posts · `4,566` views |
+| HKEX | `3690.HK` | Meituan | 美團 | HKD | `3 / 6` | `9` | `+0.164` (`bullish`) | `5/6` posts · `3,301` views |
 | HKEX | `0700.HK` | Tencent Holdings | 騰訊控股 | HKD | `2 / 9` | `7` | `-0.126` (`bearish`) | `9/9` posts · `1,445` views |
 | HKEX | `0981.HK` | SMIC | 中芯國際 | HKD | `0 / 3` | `5` | `+0.701` (`bullish`) | `3/3` posts · `1,823` views |
-| KRX | `000660.KS` | SK Hynix | SK하이닉스 | KRW | `176 / 212` | `14` | `-0.012` (`neutral`) | `197/212` posts · `749` likes · `76,569` views |
-| KRX | `035420.KS` | NAVER Corporation | 네이버 | KRW | `155 / 264` | `11` | `-0.184` (`bearish`) | `250/264` posts · `891` likes · `114,986` views |
-| KRX | `005930.KS` | Samsung Electronics | 삼성전자 | KRW | `147 / 214` | `15` | `+0.009` (`neutral`) | `209/214` posts · `538` likes · `77,193` views |
-| KRX | `373220.KS` | LG Energy Solution | LG에너지솔루션 | KRW | `141 / 157` | `13` | `-0.295` (`bearish`) | `154/157` posts · `502` likes · `17,849` views |
-| KRX | `005380.KS` | Hyundai Motor | 현대자동차 | KRW | `137 / 165` | `8` | `-0.510` (`bearish`) | `164/165` posts · `593` likes · `24,698` views |
+| KRX | `000660.KS` | SK Hynix | SK하이닉스 | KRW | `176 / 197` | `14` | `-0.012` (`neutral`) | `197/197` posts · `749` likes · `76,569` views |
+| KRX | `035420.KS` | NAVER Corporation | 네이버 | KRW | `155 / 250` | `11` | `-0.184` (`bearish`) | `250/250` posts · `891` likes · `114,986` views |
+| KRX | `005930.KS` | Samsung Electronics | 삼성전자 | KRW | `147 / 209` | `15` | `+0.009` (`neutral`) | `209/209` posts · `538` likes · `77,193` views |
+| KRX | `373220.KS` | LG Energy Solution | LG에너지솔루션 | KRW | `141 / 154` | `13` | `-0.295` (`bearish`) | `154/154` posts · `502` likes · `17,849` views |
+| KRX | `005380.KS` | Hyundai Motor | 현대자동차 | KRW | `137 / 164` | `8` | `-0.510` (`bearish`) | `164/164` posts · `593` likes · `24,698` views |
 
 ### Cumulative Feature Architecture (`53` Features)
 
@@ -189,22 +189,22 @@ The `40` forecasts written ahead of the `2026-12-04` open (`10` tickers × `4` m
 | `sentiment` | `10/10` | `5/10` (`50%`) | `4/7` | **`8/10`** (`80%`) | `0.025198` | **`1.7450%`** | `+0.909%` |
 | `interaction` | `10/10` | `3/10` (`30%`) | `3/9` | `7/10` (`70%`) | **`0.024151`** | `1.7785%` | `+0.840%` |
 
-Every stage outperformed the zero-return `RMSE` baseline and produced positive equal-weight unlevered gross returns across the 10-ticker cross-section; `sentiment` achieved exact empirical `80%` interval calibration (`8/10`) and lowest `Price MAPE` (`1.7450%`), while `interaction` achieved the lowest overall `RMSE` (`0.024151`).
+Every stage outperformed the zero-return `RMSE` baseline and produced positive equal-weight unlevered gross returns across the 10-ticker cross-section; `sentiment` achieved exact empirical `80%` interval calibration (`8/10`) and lowest `Price MAPE` (`1.7450%`), while `interaction` achieved the lowest overall `RMSE` (`0.024151`). Because squared error weights large surprises quadratically, Stage 4 (`interaction`) led on `RMSE` despite `3/10` sign accuracy by accurately capturing the two largest KRX tail rallies (`000660.KS` `+6.93%` and `005930.KS` `+4.92%`) alongside `9988.HK` (`-0.99%`), while its misses were small sub-`1%` moves inside the `80%` prediction interval.
 
 **Stage-4 (`interaction`) Settled Ticker Outcomes:**
 
-| Exchange | Symbol | Target Open (UTC) | Spot (`12-03`) | `P̂_{n+1}` (`Δ`) | `80%` PI | Actual Close (`Log Ret`) | Signal & In-PI |
+| Exchange | Symbol | Target Open (UTC) | Spot (`12-03`) | `P̂_{n+1}` (`Δ`) | `80%` PI | Actual Close (`Δ`) | Signal & In-PI |
 | --- | --- | --- | ---: | --- | --- | ---: | --- |
 | HKEX | `0700.HK` | `2026-12-04 01:30Z` | `341.80` HKD | `342.14` (`+0.10%`) | `336.09 – 348.30` | `340.80` (`-0.29%`) | `long 0.12` · `In PI` |
 | HKEX | `0981.HK` | `2026-12-04 01:30Z` | `53.25` HKD | `53.38` (`+0.25%`) | `52.44 – 54.35` | `52.95` (`-0.56%`) | `long 0.21` · `In PI` |
-| HKEX | `1810.HK` | `2026-12-04 01:30Z` | `24.44` HKD | `24.57` (`+0.52%`) | `24.13 – 25.01` | `24.28` (`-0.66%`) | `long 0.47` · `In PI` |
-| HKEX | `3690.HK` | `2026-12-04 01:30Z` | `64.95` HKD | `64.97` (`+0.03%`) | `63.82 – 66.14` | `64.20` (`-1.16%`) | `flat 0.00` · `In PI` |
+| HKEX | `1810.HK` | `2026-12-04 01:30Z` | `24.44` HKD | `24.57` (`+0.53%`) | `24.13 – 25.01` | `24.28` (`-0.65%`) | `long 0.47` · `In PI` |
+| HKEX | `3690.HK` | `2026-12-04 01:30Z` | `64.95` HKD | `64.97` (`+0.03%`) | `63.82 – 66.14` | `64.20` (`-1.15%`) | `flat 0.00` · `In PI` |
 | HKEX | `9988.HK` | `2026-12-04 01:30Z` | `86.20` HKD | `85.81` (`-0.46%`) | `84.29 – 87.35` | `85.35` (`-0.99%`) | `short 0.66` · **Hit** · `In PI` |
-| KRX | `000660.KS` | `2026-12-04 00:00Z` | `1,328,000` KRW | `1,343,862` (`+1.19%`) | `1,320,105 – 1,368,047` | `1,420,000` (`+6.70%`) | `long 0.48` · **Hit** |
-| KRX | `005380.KS` | `2026-12-04 00:00Z` | `280,250` KRW | `279,792` (`-0.16%`) | `274,846 – 284,828` | `285,000` (`+1.68%`) | `short 0.17` |
-| KRX | `005930.KS` | `2026-12-04 00:00Z` | `199,200` KRW | `200,318` (`+0.56%`) | `196,777 – 203,923` | `209,000` (`+4.80%`) | `long 0.40` · **Hit** |
+| KRX | `000660.KS` | `2026-12-04 00:00Z` | `1,328,000` KRW | `1,343,862` (`+1.19%`) | `1,320,105 – 1,368,047` | `1,420,000` (`+6.93%`) | `long 0.48` · **Hit** |
+| KRX | `005380.KS` | `2026-12-04 00:00Z` | `280,250` KRW | `279,792` (`-0.16%`) | `274,846 – 284,828` | `285,000` (`+1.69%`) | `short 0.17` |
+| KRX | `005930.KS` | `2026-12-04 00:00Z` | `199,200` KRW | `200,318` (`+0.56%`) | `196,777 – 203,923` | `209,000` (`+4.92%`) | `long 0.40` · **Hit** |
 | KRX | `035420.KS` | `2026-12-04 00:00Z` | `169,600` KRW | `170,305` (`+0.42%`) | `167,295 – 173,370` | `168,300` (`-0.77%`) | `long 0.83` · `In PI` |
-| KRX | `373220.KS` | `2026-12-04 00:00Z` | `326,000` KRW | `328,105` (`+0.64%`) | `322,304 – 334,010` | `324,500` (`-0.46%`) | `long 1.00` · `In PI` |
+| KRX | `373220.KS` | `2026-12-04 00:00Z` | `326,000` KRW | `328,105` (`+0.65%`) | `322,304 – 334,010` | `324,500` (`-0.46%`) | `long 1.00` · `In PI` |
 
 ---
 
@@ -212,7 +212,7 @@ Every stage outperformed the zero-return `RMSE` baseline and produced positive e
 
 `hengseng render-report` defaults to the **`editorial`** brief theme (`--theme editorial`, outputting `data/hengseng_report.html`, published in [`docs/report_preview.html`](docs/report_preview.html), `229,198` B; alternate `--theme bento` can also be rendered via CLI). The report renderer shares one validated payload ([`reporting/data.py`](src/hengseng_agent/reporting/data.py)), SVG primitives ([`reporting/html_common.py`](src/hengseng_agent/reporting/html_common.py)), and XSS safeguards (`html.escape`, `http(s)`-only URL filtering, `0` `<script>` tags, zero external CDNs/fonts).
 
-> **Viewing Locally:** GitHub previews `.html` files as raw source code. Download or open [`docs/report_preview.html`](docs/report_preview.html) locally in any browser to switch across all 5 pure-CSS views (`Executive Brief`, `HKEX (5) & KRX (5)`, `4-Stage Ablation`, `Sentiment Drivers`, `Telemetry & Ledger`), filter exchanges (`All / HKEX / KRX`), and expand per-ticker S/R and grounded citation drawers.
+> **Viewing Locally & Live Preview:** GitHub previews `.html` files as raw source code. Open the live hosted report on GitHub Pages ([`https://realnarcissus.github.io/hengseng-sentiment-agent/report_preview.html`](https://realnarcissus.github.io/hengseng-sentiment-agent/report_preview.html)), or download [`docs/report_preview.html`](docs/report_preview.html) and open it locally in any browser to switch across all 5 pure-CSS views (`Executive Brief`, `HKEX (5) & KRX (5)`, `4-Stage Ablation`, `Sentiment Drivers`, `Telemetry & Ledger`), filter exchanges (`All / HKEX / KRX`), and expand per-ticker S/R and grounded citation drawers.
 
 - **Primary Editorial Layout (`editorial`, Default):** Persistent charcoal navigation rail (`#14181F`) over a white brief canvas featuring the 4-KPI summary strip (`Verified Open`, `Matched OOS MAPE`, `Live 80% PI Hit`, `Gated Signals`), bidirectional Stage-4 vs. realized split-capsule return chart, telemetry & audit gate list, OOS MAPE ablation progression curve, and distinct semantic trajectory colors (`#0284C7` S1, `#EA632C` R1, `#D97706` `n+1` & `80% PI`, `#6D28D9` crowd target, `#0B7A4B`/`#B91C1C` verified actual).
 
@@ -226,11 +226,13 @@ Every stage outperformed the zero-return `RMSE` baseline and produced positive e
 
 ```text
 .
+├── AGENTS.md                        # Multi-agent engineering & causality invariants
 ├── LICENSE
 ├── README.md
 ├── pyproject.toml
 ├── .env.example
 ├── docs/
+│   ├── index.html                   # Meta-refresh redirect to ./report_preview.html
 │   ├── report_preview.html          # Standalone Editorial HTML report (0 JS)
 │   └── images/                      # README report screenshots
 ├── samples/                         # Raw Apify LIHKG / Naver / Telegram JSON fixtures
